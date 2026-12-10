@@ -10,6 +10,7 @@ kullanıcı her komutu onaylıyor.
 | `notebooks/kaggle_2_egitim.ipynb` (temel, 1024) | `kaggle-2-egitim` | GPU T4, Internet açık | kaggle-1 çıktısı |
 | `notebooks/kaggle_3_egitim_1280.ipynb` (deney, 1280) | `kaggle-3-egitim-1280` | GPU T4, Internet açık | kaggle-1 çıktısı |
 | `notebooks/kaggle_4_esikleme.ipynb` (Aşama 3, eşikleme karşılaştırması) | `kaggle-4-esikleme` | CPU, Internet açık | kaggle-1 çıktısı |
+| `notebooks/kaggle_5_ocr.ipynb` (Aşama 5, OCR okumaları) | `kaggle-5-ocr` | GPU T4, Internet açık | kaggle-1 ve kaggle-3 çıktıları |
 
 `kaggle/<klasör>/kernel-metadata.json` dosyaları bu ayarları tutar; `code_file` doğrudan `notebooks/` altındaki dosyayı gösterir.
 

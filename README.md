@@ -15,7 +15,7 @@ Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısı
 |---|---|---|
 | Klasik görüntü işleme | Perspektif ve gölge düzeltme, eşikleme, morfoloji | ✅ |
 | Eğittiğimiz model | YOLO26s ile 22 sınıfta eleman tespiti | ✅ |
-| Hazır sistem | OCR ile değer okuma | ⏳ |
+| Hazır sistem | OCR ile değer okuma (PaddleOCR) | ✅ |
 | Klasik görüntü işleme | Kablo bağlantılarını çıkarma, netlist | ⏳ |
 
 Arayüz: React Native / Expo mobil uygulaması + FastAPI sunucusu (iskelet hazır, telefonda henüz denenmedi). Streamlit arayüzü planlanıyor.
@@ -51,7 +51,20 @@ Tam tablo: [`outputs/esikleme_karsilastirma.csv`](outputs/esikleme_karsilastirma
 
 ![Ön işleme](docs/gorseller/on_isleme.jpg)
 
+### Yazı okuma (8.796 test yazısı, 2.117'si birimli/ön ekli değer)
+
+| Sistem | Kutular | Tam eşleşme | CER | Değer sayısal olarak doğru |
+|---|---|---|---|---|
+| EasyOCR | gerçek | 0,172 | 0,570 | 0,194 |
+| **PaddleOCR (kullanılan)** | gerçek | **0,593** | **0,195** | **0,596** |
+| PaddleOCR | YOLO'nun bulduğu | 0,565 | 0,237 | 0,581 |
+
+Düzeltme kuralları yalnız eğitim çizerlerinin okumalarında geliştirildi; testte değer doğruluğunu 0,468'den 0,596'ya çıkardı.
+Tam tablo: [`outputs/ocr_sonuclari.csv`](outputs/ocr_sonuclari.csv).
+
 ### Bilinen sınırlar
+- El yazısı değerlerin yaklaşık %40'ı yanlış okunuyor ya da değere çevrilemiyor; en sık sorun `Ω` ve `µ`.
+- ".01µF" ve "470" gibi birimsiz sayılar henüz değer sayılmıyor.
 - Op-amp testte zayıf (recall 0,15); çoğu entegre devre sanılıyor.
 - Kareli kağıdın çizgileri maskede kalabiliyor; düz beyaz kağıt önerilir.
 - Koyu zemine açık renkle yapılan çizimlerde eşikleme çalışmıyor.

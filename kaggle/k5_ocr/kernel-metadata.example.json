@@ -1,0 +1,15 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-5-ocr",
+  "title": "kaggle_5_ocr",
+  "code_file": "../../notebooks/kaggle_5_ocr.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": ["KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama", "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280"],
+  "model_sources": []
+}

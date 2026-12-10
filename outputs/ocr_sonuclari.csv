@@ -1,0 +1,7 @@
+﻿motor,olcum,n,cer,tam_eslesme,tam_deger,tam_ad,tam_diger,deger_dogru_kuralsiz,deger_n,deger_dogru,deger_yanlis,deger_cevrilemedi,bulunan_kutu
+paddle,egitim_gercek_kutu,4047,0.2323,0.5957,0.3762,0.671,0.6495,0.493,856,0.6343,0.0806,0.285,1.0
+paddle,test_gercek_kutu,8796,0.1948,0.593,0.3869,0.7204,0.6234,0.4681,2117,0.5957,0.1266,0.2778,1.0
+paddle,test_yolo_kutu,8796,0.2366,0.565,0.3694,0.7092,0.5808,0.4492,2117,0.581,0.119,0.3,0.9466
+easyocr,egitim_gercek_kutu,4047,0.5943,0.217,0.0374,0.1599,0.2982,0.0794,856,0.1636,0.1215,0.715,1.0
+easyocr,test_gercek_kutu,8796,0.5701,0.1721,0.0425,0.1774,0.2334,0.0978,2117,0.1941,0.0836,0.7222,1.0
+easyocr,test_yolo_kutu,8796,0.5872,0.1655,0.0373,0.1782,0.2219,0.0973,2117,0.1993,0.0897,0.7109,0.9466

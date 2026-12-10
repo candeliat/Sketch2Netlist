@@ -1,0 +1,242 @@
+"""Aşama 5 — Değer okuma (katman 3: hazır OCR sistemi) ve okunan metnin anlamlandırılması (bizim yazdığımız kurallar).
+
+Akış: text kutusunu kırp → OCR ile oku → metni normalleştir → elektriksel değere çevir → en yakın uygun elemana ata.
+"""
+import re
+
+import cv2
+import numpy as np
+
+# Kırpıntıya eklenen kenar boşluğu (kutunun kısa kenarının oranı). Neden 0: eğitim çizerlerinden 1500 yazıda en yüksek tam eşleşme
+# (0: %60,0; 0.1: %58,7; 0.35: %51,5). Boşluk, komşu kabloları ve harfleri de kırpıntıya sokuyor.
+CROP_PAD_RATIO = 0.0
+# Yüksekliği genişliğinin bu katını aşan kırpıntı dönük yazı olabilir; 90 derece döndürülmüş hâlleri de okunur.
+TALL_RATIO = 1.5
+# Neden bu model: PP-OCRv6'nın varsayılan tanıma modeli; karakter listesinde Ω ve µ var (EasyOCR'ınkinde yok).
+PADDLE_MODEL = "PP-OCRv6_medium_rec"
+BATCH_SIZE = 32
+
+# Aynı görünen Unicode karakterleri tek biçime indirir (Ohm işareti → Yunanca omega, Yunanca mü → mikro işareti).
+SAME_CHARS = str.maketrans({"Ω": "Ω", "μ": "µ", "，": ",", "．": ".", "＋": "+", "－": "-", "–": "-", "—": "-"})
+
+# SI ön ekleri. P piko sayılır (eğitim etiketlerinde "22P" gibi 80 yazı var, peta anlamsız). K ve k ikisi de kilo: el yazısında ayırt edilemiyor, devre şemalarında kelvin geçmiyor.
+PREFIXES = {"p": 1e-12, "P": 1e-12, "n": 1e-9, "µ": 1e-6, "u": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
+UNITS = {"Ω": "Ω", "ohm": "Ω", "Ohm": "Ω", "R": "Ω", "F": "F", "f": "F", "H": "H", "V": "V", "v": "V", "A": "A", "W": "W", "Hz": "Hz"}
+NUMBER = r"(?P<sign>[+-]?)(?P<int>\d+)(?:[.,](?P<frac>\d+))?"
+VALUE_RE = re.compile(rf"^{NUMBER}(?P<prefix>[pPnµumkKMG]?)(?P<unit>Ω|ohm|Ohm|R|F|f|Hz|H|V|v|A|W)?$")
+# 4k7, 2n2, 4R7 gibi ön ekin ondalık ayırıcı olduğu yazım. Neden en çok 2 hane: 1N4148 gibi parça adları değer sanılmasın.
+INFIX_RE = re.compile(r"^(?P<int>\d{1,3})(?P<prefix>[pnµukKMR])(?P<frac>\d{1,2})(?P<unit>Ω|F|H)?$")
+
+# Rakama benzeyen harfler. Yalnız metin başka türlü değere çevrilemiyorsa ve sonuç geçerli bir değer oluyorsa uygulanır.
+DIGIT_LOOKALIKES = str.maketrans({"O": "0", "o": "0", "Q": "0", "D": "0", "l": "1", "I": "1", "|": "1", "i": "1", "Z": "2", "z": "2",
+                                  "S": "5", "s": "5", "B": "8"})
+
+# OCR'ın tipik birim hataları: (desen, düzeltilmiş hâli). Yalnız OCR çıktısına uygulanır. Her kural eğitim çizerlerinin okumalarından
+# çıkarıldı ve desenin gerçek bir yazım olup olmadığı eğitimdeki 72 bin etikette sayıldı (parantezde).
+MISREAD_RULES = [(re.compile(pattern), fixed) for pattern, fixed in (
+    (r"^([\d.,]+[kKM]?)(?:-2|几|r)$", r"\1Ω"),       # 560-2, 100几, 220r → Ω ("-2" ile biten değer: 0)
+    (r"^(\d{2,}[kK])2$", r"\1Ω"),                   # 10K2 → 10KΩ (gerçek 10K2: 0). 2K2 ve 8K2 gerçek yazım, dokunulmaz.
+    (r"^(1[kK])2$", r"\1Ω"),                        # 1K2 → 1KΩ (etiketlerde 1KΩ 191, 1K2 yalnız 8 kez; gerçek 1K2 kaybedilir)
+    (r"^([\d.,]+[kKM]?)[0oO]hm$", r"\1Ω"),          # 80hm → 8Ω
+    (r"^([\d.,]+)[MmN]F$", r"\1µF"),                # 1MF, 220NF → µF (megafarad: 0, NF: 7, mF: 8; µF/uF: 1814)
+    (r"^([\d.,]*\d)[04]F$", r"\1µF"),               # 0.14F, 220F → 0.1µF, 22µF (ön eksiz farad gerçekçi değil)
+    (r"^[oO][vV]$", "0V"))]                         # OV → 0V
+# Hiç rakam içermeyen okumalar ("lok" → 10k) yalnız bu eklerle düzeltilir. Neden: "OR", "SR" gibi gerçek yazılar bozulmasın.
+LETTER_ONLY_RE = re.compile(r"^([OolIisSzZ]+)([kK]|[nuµp]F|[nuµp]f)$|^([lIi][OolIisSzZ]+)(R)$")
+
+# Eleman sınıfı → kabul edilen birim. Neden: en yakın eleman yanlış olabilir, ama farad bir dirence ait olamaz.
+CLASS_UNIT = {"resistor": "Ω", "capacitor.unpolarized": "F", "capacitor.polarized": "F", "inductor": "H",
+              "voltage.dc": "V", "voltage.ac": "V", "voltage.battery": "V"}
+# Birimi yazılmamış değerlerde ön ekin uyduğu birimler ("10k" yalnız direnç, "10n" kondansatör ya da bobin olabilir).
+PREFIX_UNITS = {"k": {"Ω"}, "K": {"Ω"}, "M": {"Ω"}, "p": {"F"}, "P": {"F"}, "n": {"F", "H"}, "µ": {"F", "H"}, "u": {"F", "H"}, "m": {"H"}}
+# Eleman adının harf kısmı → sınıflar (R1 → direnç). Şemalarda yaygın adlandırma.
+REF_CLASSES = {"R": {"resistor"}, "P": {"resistor"}, "RV": {"resistor"}, "VR": {"resistor"},
+               "C": {"capacitor.unpolarized", "capacitor.polarized"}, "L": {"inductor"},
+               "D": {"diode", "diode.light_emitting"}, "LED": {"diode.light_emitting"},
+               "Q": {"transistor.bjt", "transistor.fet"}, "T": {"transistor.bjt", "transistor.fet"},
+               "S": {"switch"}, "SW": {"switch"}, "V": {"voltage.dc", "voltage.ac", "voltage.battery"},
+               "B": {"voltage.battery"}, "BT": {"voltage.battery"},
+               "U": {"integrated_circuit", "operational_amplifier"}, "IC": {"integrated_circuit", "operational_amplifier"}}
+# Eleman adlarında rakam yerine okunan harfler: DI → D1, CS → C5. V hariç (VI 41 kez gerçek yazı), S → 5 yalnız C ve D'de
+# (RS 112 kez gerçek yazı). 1C3 → IC3.
+REF_FIXES = [(re.compile(r"^(R|C|L|D|Q|T|U|S|IC|SW)[Il|i]$"), r"\g<1>1"), (re.compile(r"^([CD])[Ss]$"), r"\g<1>5"),
+             (re.compile(r"^[1l][Cc](\d+)$"), r"IC\1")]
+REF_RE = re.compile(r"^(?P<letters>[A-Za-z]{1,3})_?(?P<number>\d{1,3})$")
+# Yazı elemandan en fazla bu kadar uzakta olabilir (elemanın uzun kenarının katı). Neden: uzak yazı başka bir şeye aittir.
+MAX_MATCH_DISTANCE = 1.5
+
+
+def crop_text(image_bgr, box, pad_ratio=CROP_PAD_RATIO):
+    """Yazı kutusunu kenar boşluğuyla keser. Girdi: BGR görüntü, (x1, y1, x2, y2). Çıktı: BGR kırpıntı.
+
+    Neden boşluk: dar kutular harf uçlarını kesebilir. Neden ayrıca büyütme yok: OCR modeli kırpıntıyı kendisi
+    48 piksel yüksekliğe ölçekler.
+    """
+    height, width = image_bgr.shape[:2]
+    x1, y1, x2, y2 = box
+    pad = pad_ratio * min(y2 - y1, x2 - x1)
+    left, top = int(max(0, np.floor(x1 - pad))), int(max(0, np.floor(y1 - pad)))
+    right, bottom = int(min(width, np.ceil(x2 + pad))), int(min(height, np.ceil(y2 + pad)))
+    return image_bgr[top:max(bottom, top + 1), left:max(right, left + 1)].copy()
+
+
+def rotations(crop):
+    """Okunacak yönleri döndürür: {açı: kırpıntı}. Dik kırpıntılarda 90 ve 270 derece de denenir."""
+    views = {0: crop}
+    if crop.shape[0] > TALL_RATIO * crop.shape[1]:
+        views[90] = cv2.rotate(crop, cv2.ROTATE_90_CLOCKWISE)
+        views[270] = cv2.rotate(crop, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return views
+
+
+def load_paddle(device="cpu"):
+    """PaddleOCR'ın yalnız tanıma modelini yükler. Neden: yazının yerini zaten YOLO buluyor, OCR'ın tespit kısmı gereksiz."""
+    from paddleocr import TextRecognition
+    # enable_mkldnn=False: PaddlePaddle 3.3.1'in oneDNN yolu Windows'ta hata veriyor (Aşama 0'da görüldü).
+    return TextRecognition(model_name=PADDLE_MODEL, device=device, enable_mkldnn=False)
+
+
+def read_paddle(model, crops):
+    """Kırpıntıları PaddleOCR ile okur. Çıktı: [(metin, güven)], girdiyle aynı sırada."""
+    if not crops:
+        return []
+    return [(r["rec_text"], float(r["rec_score"])) for r in model.predict(crops, batch_size=BATCH_SIZE)]
+
+
+def load_easyocr(gpu=False):
+    """EasyOCR'ın yalnız tanıma modelini yükler (karşılaştırma için)."""
+    import easyocr
+    return easyocr.Reader(["en"], gpu=gpu, verbose=False, detector=False)
+
+
+def read_easyocr(reader, crops):
+    """Kırpıntıları EasyOCR ile okur. Çıktı: [(metin, güven)]."""
+    results = []
+    for crop in crops:
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        found = reader.recognize(gray, horizontal_list=[[0, gray.shape[1], 0, gray.shape[0]]], free_list=[])
+        results.append((found[0][1], float(found[0][2])) if found else ("", 0.0))
+    return results
+
+
+def pick_rotation(readings):
+    """Aynı kırpıntının farklı yönlerdeki okumalarından birini seçer. Girdi: {açı: (metin, güven)}. Çıktı: (metin, güven).
+
+    Dönük okuma ancak en az 2 karakterse yarışır. Neden: tek başına "1" yan yatınca "-" olarak yüksek güvenle okunur.
+    """
+    candidates = [r for angle, r in readings.items() if angle == 0 or len(normalize_text(r[0])) >= 2]
+    return max(candidates, key=lambda r: r[1])
+
+
+def normalize_text(text):
+    """Boşlukları atar ve aynı görünen Unicode karakterleri birleştirir. Karşılaştırma ve ayrıştırma bu biçimde yapılır."""
+    return re.sub(r"\s+", "", str(text).translate(SAME_CHARS))
+
+
+def apply_rules(text, rules):
+    """Uyan ilk düzeltme kuralını uygular. Girdi: metin, [(desen, yeni hâli)]. Çıktı: metin."""
+    for pattern, fixed in rules:
+        if pattern.match(text):
+            return pattern.sub(fixed, text)
+    return text
+
+
+def parse_strict(text):
+    """Metni düzeltme yapmadan değere çevirir.
+
+    Çıktı: {"value": sayı, "unit": birim veya None, "prefix": ön ek} ya da None. Birimi de ön eki de olmayan sayı (örn. "3")
+    değer sayılmaz; bunlar çoğunlukla entegre bacak numarasıdır.
+    """
+    match = INFIX_RE.match(text)
+    if match:
+        prefix = "" if match["prefix"] == "R" else match["prefix"]
+        unit = "Ω" if match["prefix"] == "R" else match["unit"]
+        return {"value": float(f"{match['int']}.{match['frac']}") * PREFIXES[prefix], "unit": unit, "prefix": prefix}
+    match = VALUE_RE.match(text)
+    if not match or not (match["prefix"] or match["unit"]):
+        return None
+    number = float(f"{match['sign']}{match['int']}.{match['frac'] or 0}")
+    unit = UNITS[match["unit"]] if match["unit"] else None
+    if match["sign"] and unit != "V":  # Neden: işaret yalnız gerilimlerde anlamlı (+5V, -12V).
+        return None
+    return {"value": number * PREFIXES[match["prefix"]], "unit": unit, "prefix": match["prefix"]}
+
+
+def parse_value(text):
+    """Okunan metni elektriksel değere çevirir; tipik OCR hatalarını düzeltir.
+
+    Girdi: OCR metni. Çıktı: parse_strict ile aynı. Sıra: birim hataları (MISREAD_RULES) → doğrudan ayrıştırma → sayı kısmında
+    rakama benzeyen harfler. Metinde gerçek rakam yoksa yalnız LETTER_ONLY_RE'ye uyanlar düzeltilir; yoksa "OUT" gibi yazılar
+    sayıya dönüşürdü.
+    """
+    text = apply_rules(normalize_text(text), MISREAD_RULES)
+    parsed = parse_strict(text)
+    if parsed:
+        return parsed
+    letters = LETTER_ONLY_RE.match(text)
+    if letters:
+        return parse_strict((letters[1] or letters[3]).translate(DIGIT_LOOKALIKES) + (letters[2] or letters[4]))
+    if not any(c.isdigit() for c in text):
+        return None
+    match = re.match(r"^([+-]?[\dOoQDlI|iZzSsB.,]+)(.*)$", text)
+    return parse_strict(apply_rules(match[1].translate(DIGIT_LOOKALIKES) + match[2], MISREAD_RULES)) if match else None
+
+
+def same_value(a, b, tolerance=1e-6):
+    """İki değer aynı mı? Birimlerden biri yazılmamışsa yalnız sayı karşılaştırılır ("10K" ile "10kΩ" aynıdır)."""
+    if a is None or b is None:
+        return False
+    units_ok = a["unit"] is None or b["unit"] is None or a["unit"] == b["unit"]
+    return units_ok and abs(a["value"] - b["value"]) <= tolerance * max(abs(a["value"]), abs(b["value"]), 1e-30)
+
+
+def parse_reference(text):
+    """Eleman adını (R1, C2) ayrıştırır. Çıktı: {"ad": düzeltilmiş ad, "siniflar": uygun sınıflar}; ad değilse None."""
+    match = REF_RE.match(apply_rules(normalize_text(text), REF_FIXES))
+    if not match or match["letters"].upper() not in REF_CLASSES:
+        return None
+    letters = match["letters"].upper()
+    return {"ad": letters + match["number"], "siniflar": REF_CLASSES[letters]}
+
+
+def value_fits_class(value, class_name):
+    """Değerin birimi (yoksa ön eki) bu eleman sınıfına uyuyor mu?"""
+    expected = CLASS_UNIT.get(class_name)
+    if expected is None:
+        return False
+    return value["unit"] == expected if value["unit"] else expected in PREFIX_UNITS.get(value["prefix"], set())
+
+
+def box_distance(a, b, metric="kenar"):
+    """İki kutu arası uzaklık. "kenar": kutuların en yakın kenarları (değiyorsa 0); "merkez": merkezler arası."""
+    if metric == "merkez":
+        return float(np.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2))
+    return float(np.hypot(max(b[0] - a[2], a[0] - b[2], 0), max(b[1] - a[3], a[1] - b[3], 0)))
+
+
+def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTANCE):
+    """Yazıları elemanlara atar.
+
+    Girdi: texts = [{"kutu", "metin"}], components = [{"kutu", "sinif"}].
+    Çıktı: [{"yazi": i, "eleman": j, "tur": "deger"/"ad", "uzaklik": piksel}].
+    Kural: (1) yalnız türü uyan çiftler aday olur, (2) adaylar uzaklığa göre sıralanır, (3) en yakından başlayarak atanır;
+    her yazı bir elemana, her elemana en çok bir değer ve bir ad gider.
+    """
+    pairs = []
+    for i, text in enumerate(texts):
+        value, reference = parse_value(text["metin"]), parse_reference(text["metin"])
+        for j, comp in enumerate(components):
+            kind = "deger" if value and value_fits_class(value, comp["sinif"]) else \
+                   "ad" if reference and comp["sinif"] in reference["siniflar"] else None
+            x1, y1, x2, y2 = comp["kutu"]
+            distance = box_distance(text["kutu"], comp["kutu"], metric)
+            if kind and box_distance(text["kutu"], comp["kutu"]) <= max_distance * max(x2 - x1, y2 - y1):
+                # Eşitlikte (iki kutuya da değiyorsa) merkezi yakın olan öne geçer.
+                pairs.append((distance, box_distance(text["kutu"], comp["kutu"], "merkez"), i, j, kind))
+    used_texts, used_slots, matches = set(), set(), []
+    for distance, _, i, j, kind in sorted(pairs):
+        if i not in used_texts and (j, kind) not in used_slots:
+            used_texts.add(i)
+            used_slots.add((j, kind))
+            matches.append({"yazi": i, "eleman": j, "tur": kind, "uzaklik": round(distance, 1)})
+    return matches
