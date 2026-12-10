@@ -1,0 +1,15 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-4-esikleme",
+  "title": "kaggle_4_esikleme",
+  "code_file": "../../notebooks/kaggle_4_esikleme.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "machine_shape": "",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": ["KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama"],
+  "model_sources": []
+}

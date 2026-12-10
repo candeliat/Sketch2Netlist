@@ -1,0 +1,148 @@
+﻿ayar,f1,iou,dogruluk,precision,recall,yontem,clahe,parametre,temizlik,adim
+0,0.4194,0.2942,0.9076,0.4274,0.6594,sabit,True,{'value': 100},None,esikleme
+1,0.3078,0.214,0.7633,0.2338,0.8859,otsu,True,{},None,esikleme
+2,0.6739,0.5368,0.9675,0.6805,0.7575,adaptif,False,"{'block_ratio': 0.05, 'c': 20}",None,esikleme
+3,0.679,0.5484,0.9686,0.7014,0.753,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.1, 'c': 30}",None,esikleme
+4,0.6776,0.5425,0.9733,0.7515,0.6923,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.1, 'c': 40}",None,esikleme
+5,0.6611,0.5219,0.9758,0.7903,0.63,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.1, 'c': 50}",None,esikleme
+6,0.6314,0.4907,0.9768,0.8187,0.5664,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.1, 'c': 60}",None,esikleme
+7,0.6888,0.5609,0.9689,0.6994,0.7749,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.2, 'c': 30}",None,esikleme
+8,0.6897,0.5577,0.9737,0.7505,0.7152,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.2, 'c': 40}",None,esikleme
+9,0.6758,0.5393,0.9762,0.7892,0.6539,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.2, 'c': 50}",None,esikleme
+10,0.6491,0.5102,0.9773,0.8215,0.5912,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.2, 'c': 60}",None,esikleme
+11,0.693,0.5665,0.9688,0.6969,0.7865,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.4, 'c': 30}",None,esikleme
+12,0.6952,0.5651,0.9737,0.7485,0.7274,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.4, 'c': 40}",None,esikleme
+13,0.6828,0.5482,0.9764,0.7875,0.6668,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.4, 'c': 50}",None,esikleme
+14,0.6576,0.5202,0.9775,0.8198,0.6045,golge_adaptif,False,"{'kernel_ratio': 0.005, 'block_ratio': 0.4, 'c': 60}",None,esikleme
+15,0.6953,0.5663,0.9685,0.694,0.788,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.1, 'c': 30}",None,esikleme
+16,0.6963,0.5628,0.9736,0.7461,0.7273,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.1, 'c': 40}",None,esikleme
+17,0.6829,0.5444,0.9763,0.7871,0.6647,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.1, 'c': 50}",None,esikleme
+18,0.6556,0.5144,0.9774,0.8178,0.5993,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.1, 'c': 60}",None,esikleme
+19,0.7045,0.5787,0.9687,0.6904,0.8116,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.2, 'c': 30}",None,esikleme
+20,0.7087,0.5787,0.9739,0.7431,0.7527,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.2, 'c': 40}",None,esikleme
+21,0.6976,0.5627,0.9767,0.7844,0.6913,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.2, 'c': 50}",None,esikleme
+22,0.6744,0.5356,0.978,0.8168,0.6276,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.2, 'c': 60}",None,esikleme
+23,0.7079,0.5838,0.9685,0.6868,0.8237,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.4, 'c': 30}",None,esikleme
+24,0.714,0.5861,0.9738,0.7399,0.7659,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.4, 'c': 40}",None,esikleme
+25,0.7043,0.5715,0.9767,0.7813,0.7053,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.4, 'c': 50}",None,esikleme
+26,0.683,0.5461,0.9781,0.8146,0.6425,golge_adaptif,False,"{'kernel_ratio': 0.0075, 'block_ratio': 0.4, 'c': 60}",None,esikleme
+27,0.6973,0.5692,0.968,0.6852,0.8006,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.1, 'c': 30}",None,esikleme
+28,0.7011,0.5677,0.9733,0.7376,0.7405,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.1, 'c': 40}",None,esikleme
+29,0.6881,0.5497,0.9762,0.7792,0.677,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.1, 'c': 50}",None,esikleme
+30,0.6613,0.5197,0.9774,0.8117,0.6105,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.1, 'c': 60}",None,esikleme
+31,0.7051,0.5803,0.9679,0.68,0.8247,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.2, 'c': 30}",None,esikleme
+32,0.7131,0.5835,0.9734,0.7331,0.7674,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.2, 'c': 40}",None,esikleme
+33,0.7029,0.5682,0.9764,0.7747,0.7055,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.2, 'c': 50}",None,esikleme
+34,0.6805,0.5416,0.9778,0.8085,0.641,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.2, 'c': 60}",None,esikleme
+35,0.7073,0.5842,0.9675,0.6753,0.8367,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 30}",None,esikleme
+36,0.7174,0.5903,0.9732,0.7289,0.781,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}",None,esikleme
+37,0.7092,0.5768,0.9763,0.7704,0.7201,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 50}",None,esikleme
+38,0.6888,0.5519,0.9778,0.805,0.6569,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 60}",None,esikleme
+39,0.6919,0.5631,0.967,0.6728,0.8046,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.1, 'c': 30}",None,esikleme
+40,0.6977,0.5637,0.9726,0.7258,0.7447,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.1, 'c': 40}",None,esikleme
+41,0.6859,0.5468,0.9756,0.7673,0.681,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.1, 'c': 50}",None,esikleme
+42,0.6592,0.5167,0.9769,0.7993,0.6133,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.1, 'c': 60}",None,esikleme
+43,0.6976,0.572,0.9665,0.6651,0.8292,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.2, 'c': 30}",None,esikleme
+44,0.7076,0.5776,0.9724,0.7181,0.7726,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.2, 'c': 40}",None,esikleme
+45,0.6993,0.564,0.9756,0.7597,0.7108,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.2, 'c': 50}",None,esikleme
+46,0.6781,0.5384,0.9772,0.7933,0.646,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.2, 'c': 60}",None,esikleme
+47,0.6985,0.5746,0.9658,0.659,0.8411,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.4, 'c': 30}",None,esikleme
+48,0.7104,0.5827,0.9718,0.712,0.7863,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.4, 'c': 40}",None,esikleme
+49,0.7043,0.5713,0.9752,0.7534,0.7259,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.4, 'c': 50}",None,esikleme
+50,0.6854,0.5478,0.9769,0.7876,0.6624,golge_adaptif,False,"{'kernel_ratio': 0.015, 'block_ratio': 0.4, 'c': 60}",None,esikleme
+0,0.4194,0.2942,0.9076,0.4274,0.6594,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 0, 'close_px': 0}",temizlik
+1,0.4165,0.2923,0.9039,0.4209,0.6677,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 0, 'close_px': 3}",temizlik
+2,0.4135,0.2899,0.9,0.4132,0.6782,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 0, 'close_px': 5}",temizlik
+3,0.4233,0.2991,0.9107,0.4316,0.6504,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 40, 'close_px': 0}",temizlik
+4,0.4213,0.2977,0.9078,0.4261,0.6578,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 40, 'close_px': 3}",temizlik
+5,0.4207,0.2973,0.9058,0.4217,0.6662,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 40, 'close_px': 5}",temizlik
+6,0.4152,0.2925,0.911,0.4309,0.6319,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 100, 'close_px': 0}",temizlik
+7,0.413,0.291,0.9081,0.4256,0.6386,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 100, 'close_px': 3}",temizlik
+8,0.4125,0.2907,0.9063,0.4216,0.6458,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 100, 'close_px': 5}",temizlik
+9,0.392,0.2725,0.9102,0.4157,0.5884,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 250, 'close_px': 0}",temizlik
+10,0.3897,0.2709,0.9075,0.4107,0.5939,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 250, 'close_px': 3}",temizlik
+11,0.3892,0.2707,0.9058,0.4075,0.5996,sabit,True,{'value': 100},"{'open_px': 0, 'min_area': 250, 'close_px': 5}",temizlik
+12,0.3943,0.2764,0.9133,0.4281,0.5841,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 0, 'close_px': 0}",temizlik
+13,0.3934,0.2759,0.9119,0.4256,0.5874,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 0, 'close_px': 3}",temizlik
+14,0.3941,0.2767,0.91,0.4218,0.597,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 0, 'close_px': 5}",temizlik
+15,0.3835,0.2688,0.914,0.4255,0.5605,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 40, 'close_px': 0}",temizlik
+16,0.3826,0.2682,0.9127,0.4231,0.5636,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 40, 'close_px': 3}",temizlik
+17,0.383,0.2688,0.9112,0.4199,0.5707,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 40, 'close_px': 5}",temizlik
+18,0.3676,0.2563,0.9139,0.4137,0.5323,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 100, 'close_px': 0}",temizlik
+19,0.3668,0.2558,0.9126,0.4113,0.535,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 100, 'close_px': 3}",temizlik
+20,0.367,0.2562,0.9112,0.4085,0.5409,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 100, 'close_px': 5}",temizlik
+21,0.3383,0.2335,0.913,0.3928,0.4835,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 250, 'close_px': 0}",temizlik
+22,0.3375,0.233,0.9117,0.3906,0.4858,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 250, 'close_px': 3}",temizlik
+23,0.3376,0.2332,0.9105,0.3882,0.4903,sabit,True,{'value': 100},"{'open_px': 3, 'min_area': 250, 'close_px': 5}",temizlik
+24,0.3078,0.214,0.7633,0.2338,0.8859,otsu,True,{},"{'open_px': 0, 'min_area': 0, 'close_px': 0}",temizlik
+25,0.3029,0.2106,0.7526,0.2291,0.8936,otsu,True,{},"{'open_px': 0, 'min_area': 0, 'close_px': 3}",temizlik
+26,0.2962,0.2053,0.7411,0.2225,0.8996,otsu,True,{},"{'open_px': 0, 'min_area': 0, 'close_px': 5}",temizlik
+27,0.3135,0.2185,0.77,0.239,0.8841,otsu,True,{},"{'open_px': 0, 'min_area': 40, 'close_px': 0}",temizlik
+28,0.3093,0.2155,0.7615,0.2348,0.8908,otsu,True,{},"{'open_px': 0, 'min_area': 40, 'close_px': 3}",temizlik
+29,0.3057,0.2126,0.7561,0.2308,0.8959,otsu,True,{},"{'open_px': 0, 'min_area': 40, 'close_px': 5}",temizlik
+30,0.3123,0.2171,0.7713,0.239,0.8755,otsu,True,{},"{'open_px': 0, 'min_area': 100, 'close_px': 0}",temizlik
+31,0.3081,0.2142,0.7631,0.2348,0.882,otsu,True,{},"{'open_px': 0, 'min_area': 100, 'close_px': 3}",temizlik
+32,0.3048,0.2116,0.758,0.2311,0.8866,otsu,True,{},"{'open_px': 0, 'min_area': 100, 'close_px': 5}",temizlik
+33,0.3033,0.2084,0.7714,0.235,0.8463,otsu,True,{},"{'open_px': 0, 'min_area': 250, 'close_px': 0}",temizlik
+34,0.2993,0.2057,0.7634,0.2311,0.8522,otsu,True,{},"{'open_px': 0, 'min_area': 250, 'close_px': 3}",temizlik
+35,0.2963,0.2034,0.7586,0.2279,0.8561,otsu,True,{},"{'open_px': 0, 'min_area': 250, 'close_px': 5}",temizlik
+36,0.3166,0.2202,0.7813,0.2478,0.8522,otsu,True,{},"{'open_px': 3, 'min_area': 0, 'close_px': 0}",temizlik
+37,0.3145,0.2187,0.7775,0.2455,0.8556,otsu,True,{},"{'open_px': 3, 'min_area': 0, 'close_px': 3}",temizlik
+38,0.3109,0.2157,0.7722,0.2411,0.8616,otsu,True,{},"{'open_px': 3, 'min_area': 0, 'close_px': 5}",temizlik
+39,0.3185,0.2221,0.7849,0.2514,0.8421,otsu,True,{},"{'open_px': 3, 'min_area': 40, 'close_px': 0}",temizlik
+40,0.3164,0.2205,0.7814,0.2489,0.8453,otsu,True,{},"{'open_px': 3, 'min_area': 40, 'close_px': 3}",temizlik
+41,0.3135,0.218,0.7775,0.2452,0.8502,otsu,True,{},"{'open_px': 3, 'min_area': 40, 'close_px': 5}",temizlik
+42,0.3139,0.2185,0.7862,0.2501,0.824,otsu,True,{},"{'open_px': 3, 'min_area': 100, 'close_px': 0}",temizlik
+43,0.3119,0.2169,0.7828,0.2476,0.827,otsu,True,{},"{'open_px': 3, 'min_area': 100, 'close_px': 3}",temizlik
+44,0.3092,0.2146,0.7791,0.2441,0.8312,otsu,True,{},"{'open_px': 3, 'min_area': 100, 'close_px': 5}",temizlik
+45,0.2999,0.2072,0.7863,0.2428,0.7838,otsu,True,{},"{'open_px': 3, 'min_area': 250, 'close_px': 0}",temizlik
+46,0.2979,0.2057,0.7829,0.2404,0.7865,otsu,True,{},"{'open_px': 3, 'min_area': 250, 'close_px': 3}",temizlik
+47,0.2955,0.2038,0.7795,0.2374,0.7898,otsu,True,{},"{'open_px': 3, 'min_area': 250, 'close_px': 5}",temizlik
+48,0.6739,0.5368,0.9675,0.6805,0.7575,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 0, 'close_px': 0}",temizlik
+49,0.674,0.5373,0.9668,0.6754,0.7657,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 0, 'close_px': 3}",temizlik
+50,0.6711,0.5343,0.9652,0.6655,0.7759,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 0, 'close_px': 5}",temizlik
+51,0.6885,0.5526,0.9703,0.7051,0.7548,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 40, 'close_px': 0}",temizlik
+52,0.6891,0.5535,0.9699,0.7004,0.7625,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 40, 'close_px': 3}",temizlik
+53,0.6881,0.5524,0.969,0.6929,0.7715,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 40, 'close_px': 5}",temizlik
+54,0.6878,0.5513,0.9711,0.7127,0.7417,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 100, 'close_px': 0}",temizlik
+55,0.6885,0.5523,0.9707,0.7083,0.749,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 100, 'close_px': 3}",temizlik
+56,0.6881,0.5519,0.97,0.7016,0.7574,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 100, 'close_px': 5}",temizlik
+57,0.663,0.5225,0.9704,0.7123,0.6921,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 250, 'close_px': 0}",temizlik
+58,0.6639,0.5236,0.97,0.7084,0.6984,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 250, 'close_px': 3}",temizlik
+59,0.6642,0.5242,0.9695,0.7034,0.7053,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 0, 'min_area': 250, 'close_px': 5}",temizlik
+60,0.688,0.5514,0.9748,0.7438,0.7046,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 0, 'close_px': 0}",temizlik
+61,0.6889,0.5524,0.9747,0.7417,0.7085,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 0, 'close_px': 3}",temizlik
+62,0.6903,0.554,0.9742,0.7347,0.7194,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 0, 'close_px': 5}",temizlik
+63,0.6859,0.5512,0.9758,0.7579,0.6873,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 40, 'close_px': 0}",temizlik
+64,0.6868,0.5522,0.9757,0.7556,0.6909,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 40, 'close_px': 3}",temizlik
+65,0.6882,0.5538,0.9754,0.7495,0.6999,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 40, 'close_px': 5}",temizlik
+66,0.6662,0.5325,0.9754,0.7565,0.655,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 100, 'close_px': 0}",temizlik
+67,0.6672,0.5335,0.9753,0.7543,0.6583,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 100, 'close_px': 3}",temizlik
+68,0.6688,0.5353,0.9751,0.749,0.666,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 100, 'close_px': 5}",temizlik
+69,0.6176,0.4855,0.9738,0.7417,0.5875,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 250, 'close_px': 0}",temizlik
+70,0.6185,0.4866,0.9738,0.7398,0.5902,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 250, 'close_px': 3}",temizlik
+71,0.6204,0.4886,0.9736,0.7361,0.5962,adaptif,False,"{'block_ratio': 0.05, 'c': 20}","{'open_px': 3, 'min_area': 250, 'close_px': 5}",temizlik
+72,0.7174,0.5903,0.9732,0.7289,0.781,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 0, 'close_px': 0}",temizlik
+73,0.715,0.588,0.972,0.7204,0.7884,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 0, 'close_px': 3}",temizlik
+74,0.7071,0.5794,0.9693,0.7045,0.797,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 0, 'close_px': 5}",temizlik
+75,0.7358,0.6105,0.9764,0.7587,0.7783,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 40, 'close_px': 0}",temizlik
+76,0.7341,0.6087,0.9756,0.7507,0.7852,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 40, 'close_px': 3}",temizlik
+77,0.7297,0.6033,0.9743,0.7387,0.7927,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 40, 'close_px': 5}",temizlik
+78,0.7367,0.6108,0.9772,0.7682,0.7663,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 100, 'close_px': 0}",temizlik
+79,0.7352,0.6092,0.9765,0.7604,0.7729,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 100, 'close_px': 3}",temizlik
+80,0.7315,0.6048,0.9754,0.7493,0.7798,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 100, 'close_px': 5}",temizlik
+81,0.7144,0.5831,0.9765,0.7719,0.7197,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 250, 'close_px': 0}",temizlik
+82,0.7134,0.5821,0.976,0.7648,0.7254,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 250, 'close_px': 3}",temizlik
+83,0.711,0.5794,0.9751,0.7556,0.7314,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 0, 'min_area': 250, 'close_px': 5}",temizlik
+84,0.731,0.6068,0.9788,0.7971,0.7303,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 0, 'close_px': 0}",temizlik
+85,0.7309,0.6065,0.9786,0.7928,0.7339,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 0, 'close_px': 3}",temizlik
+86,0.7286,0.6037,0.9776,0.7808,0.7432,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 0, 'close_px': 5}",temizlik
+87,0.7288,0.6061,0.9797,0.8098,0.7144,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 40, 'close_px': 0}",temizlik
+88,0.7287,0.6058,0.9795,0.8054,0.7178,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 40, 'close_px': 3}",temizlik
+89,0.7271,0.6035,0.9788,0.7948,0.7255,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 40, 'close_px': 5}",temizlik
+90,0.7133,0.5905,0.9794,0.8122,0.6868,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 100, 'close_px': 0}",temizlik
+91,0.7133,0.5904,0.9793,0.808,0.69,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 100, 'close_px': 3}",temizlik
+92,0.7123,0.5889,0.9787,0.7984,0.6968,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 100, 'close_px': 5}",temizlik
+93,0.6692,0.5448,0.978,0.8054,0.6246,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 250, 'close_px': 0}",temizlik
+94,0.6694,0.5451,0.9778,0.8017,0.6273,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 250, 'close_px': 3}",temizlik
+95,0.6693,0.5448,0.9775,0.7942,0.6326,golge_adaptif,False,"{'kernel_ratio': 0.01, 'block_ratio': 0.4, 'c': 40}","{'open_px': 3, 'min_area': 250, 'close_px': 5}",temizlik

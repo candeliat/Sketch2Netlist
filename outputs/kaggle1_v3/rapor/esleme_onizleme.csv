@@ -1,0 +1,24 @@
+target,kutu,goruntu,kaynaklar
+text,91122,3191,text(91122)
+junction,79202,3180,junction(79202)
+resistor,15517,2677,"resistor(14400), resistor.adjustable(1052), resistor.photo(65)"
+terminal,11253,2377,terminal(11253)
+crossover,10180,1687,crossover(10180)
+gnd,6855,1231,"gnd(5501), vss(1354)"
+capacitor.unpolarized,5929,1851,"capacitor.unpolarized(5841), capacitor.adjustable(88)"
+diode,4515,1317,"diode(3890), diode.zener(609), diode.thyrector(16)"
+transistor.bjt,3855,1484,"transistor.bjt(3678), transistor.photo(177)"
+other_component,2895,1267,"transformer(483), thyristor(415), speaker(410), fuse(226), socket(184), varistor(184), probe(184), optocoupler(162), crystal(112), motor(108), triac(98), relay(89), microphone(72), probe.current(72), diac(40), probe.voltage(32), antenna(24)"
+logic_gate,2245,409,"and(860), not(496), or(440), nand(228), xor(162), nor(59)"
+capacitor.polarized,2227,938,capacitor.polarized(2227)
+switch,2184,812,switch(2184)
+integrated_circuit,2130,982,"integrated_circuit(1506), integrated_circuit.voltage_regulator(362), integrated_circuit.ne555(262)"
+inductor,2096,983,"inductor(1976), inductor.ferrite(120)"
+diode.light_emitting,1212,691,diode.light_emitting(1212)
+,1165,669,"explanatory(610), magnetic(364), optical(127), unknown(32), mechanical(32)"
+transistor.fet,977,337,transistor.fet(977)
+operational_amplifier,768,416,"operational_amplifier(752), operational_amplifier.schmitt_trigger(16)"
+voltage.battery,765,645,voltage.battery(765)
+voltage.dc,335,299,voltage.dc(335)
+lamp,301,221,lamp(301)
+voltage.ac,292,270,voltage.ac(292)

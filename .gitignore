@@ -1,0 +1,32 @@
+# Ortam ve önbellek
+.venv/
+.cache/
+__pycache__/
+node_modules/
+.expo/
+.claude/
+
+# Veri: CGHD Zenodo'dan indirilir; kendi fotoğraflarımız özel kalır
+data/
+
+# Modeller: yalnız uygulamanın kullandığı 1280 modeli repoda
+*.pt
+!/models/best.pt
+
+# Kaggle: kullanıcı adı içeren ayar dosyaları yerelde kalır (repoda kernel-metadata.example.json var)
+kaggle/*/kernel-metadata.json
+kaggle.json
+access_token
+
+# Çıktılar: ara ürünler, loglar ve eski turlar dışarıda
+*.log
+outputs/kurulum_log.txt
+outputs/kaggle1_tur1/
+outputs/kaggle1_tur2/
+outputs/asama3_ornek/
+outputs/hata_analizi/
+
+# Yerel çalışma notları
+/CLAUDE.md
+/PROJE_PROMPT.md
+/ILERLEME.md

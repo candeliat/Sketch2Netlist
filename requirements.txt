@@ -1,0 +1,34 @@
+# Python 3.13.14 (Windows 11) üzerinde 04.12.2026'da kurulup test edilen sürümler.
+#
+# Kurulum sırası önemli:
+#   1) GPU'lu PyTorch (RTX 3060, CUDA 12.8 derlemesi):
+#      pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+#   2) pip install -r requirements.txt
+#
+# OpenCV notu: PaddleX opencv-contrib-python==4.10.0.84 istiyor; ultralytics/easyocr ise opencv-python(-headless).
+# Üçü aynı "cv2" klasörüne yazdığı için çakışıyorlar. Yalnızca contrib sürümünü tutuyoruz (diğerlerinin üst kümesi).
+# "pip check" paket adı yüzünden uyarı verir ama cv2 modülü tam çalışır (testle doğrulandı).
+#
+# Disk notu: C: dolu olduğu için önbellekler D:'ye yönlendirildi (bkz. ortam.ps1):
+#   PIP_CACHE_DIR, TMP/TEMP, PADDLE_PDX_CACHE_HOME, EASYOCR_MODULE_PATH, HF_HOME, MODELSCOPE_CACHE
+
+numpy==2.3.5
+opencv-contrib-python==4.10.0.84
+scikit-image==0.26.0
+matplotlib==3.11.2
+pandas==3.1.2
+pillow==13.0.0
+PyYAML==6.0.2
+networkx==3.7
+ultralytics==8.4.226
+streamlit==1.68.0
+# Mobil uygulamanın konuştuğu sunucu (server/api.py)
+fastapi==0.166.0
+uvicorn==0.55.0
+python-multipart==0.0.34
+paddlepaddle==3.3.1    # CPU sürümü. Windows'ta oneDNN hatası var: PaddleOCR(..., enable_mkldnn=False) ile çalışıyor
+paddleocr==3.8.0       # Varsayılan model PP-OCRv6 (görev tanımındaki v5'ten yeni)
+paddlex==3.8.0
+easyocr==1.7.2
+kaggle==2.2.5          # Kaggle API (isteğe bağlı: not defterlerini komut satırından yükleme/çalıştırma)
+nbformat==5.11.1
