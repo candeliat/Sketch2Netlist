@@ -130,18 +130,23 @@ def predict():
     ocr_eval.DATA, out = DATA, {}
     for row in pd.read_csv(OUT / "goruntuler.csv").itertuples():
         image = ocr_eval.load_image(row)
+        # Girdi görüntüsü görüntü başına bir kez hesaplanır (önceden her ayar ve kutu kaynağı için tekrarlanıyordu: 4 kat süre).
+        start = time.time()
+        prepared = {name: wires.wire_input(image, name) for name in {source for _, source in VARIANTS}}
+        prepare_time = round(time.time() - start, 2)
         for source, dets in (("gercek", truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name])):
             for crossover, wire_source in VARIANTS:
                 start = time.time()
                 try:
-                    result = wires.extract_nets(image, dets, use_crossover=crossover, source=wire_source)
+                    result = wires.extract_nets(image, dets, crossover, wire_source, prepared[wire_source])
                     nodes = {str(k): v for k, v in result["dugumler"].items()}
                 except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
                     nodes, error_text = None, repr(error)[:200]
                 else:
                     error_text = ""
                 key = f"{row.yolo_name}|{source}|{int(crossover)}|{wire_source}"
-                out[key] = {"tespitler": dets, "dugumler": nodes, "hata": error_text, "sure": round(time.time() - start, 2)}
+                out[key] = {"tespitler": dets, "dugumler": nodes, "hata": error_text, "sure": round(time.time() - start, 2),
+                            "girdi_sure": prepare_time}
         print(row.yolo_name, "tamam", flush=True)
     (OUT / "tahmin.json").write_text(json.dumps(out), encoding="utf-8")
 

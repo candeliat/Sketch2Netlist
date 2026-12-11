@@ -120,16 +120,17 @@ def erase_texts(gray, detections, pad=TEXT_ERASE_PAD):
     return out
 
 
-def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT):
+def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT, prepared=None):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
     Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}}.
     "eleman" tespit listesindeki sıradır. Bir ucu hiçbir tele değmeyen eleman da listede kalır (dugum = None).
+    prepared: önceden hesaplanmış wire_input çıktısı (aynı görüntüde birçok ayar denenirken eşikleme tekrarlanmasın diye).
     """
     from wire_detection.benchmark.join_eval_134 import detect_wires
     from wire_detection.core.join_strategies import make_pins, make_pins_junction_aware, run_strategy
     components, origin = to_components(detections, use_crossover)
-    gray = erase_texts(wire_input(image_bgr, source), detections)
+    gray = erase_texts(prepared if prepared is not None else wire_input(image_bgr, source), detections)
     wires = detect_wires(gray, components)
     pins, netlist = run_strategy(JOIN_STRATEGY, wires, components, std_pins=make_pins(wires, components),
                                  junc_pins=make_pins_junction_aware(wires, components))
