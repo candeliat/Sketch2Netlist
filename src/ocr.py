@@ -67,8 +67,9 @@ REF_FIXES = [(re.compile(r"^(R|C|L|D|Q|T|U|S|IC|SW)[Il|i]$"), r"\g<1>1"), (re.co
 REF_RE = re.compile(r"^(?P<letters>[A-Za-z]{1,3})_?(?P<number>\d{1,3})$")
 # Değer ya da ad taşımayan sınıflar; yazılar bunlara bağlanmaz.
 NOT_COMPONENTS = {"text", "junction", "crossover", "terminal"}
-# Bağlama yöntemi: "genel" (Macar algoritması) ya da "acgozlu". Seçim doğrulama çizerlerinde yapılacak (bkz. ILERLEME).
-MATCH_METHOD = os.environ.get("OCR_MATCH_METHOD", "acgozlu")
+# Bağlama yöntemi: "genel" (Macar algoritması) ya da "acgozlu". Neden genel: doğrulama çizerlerinde (480 görüntü) iki yöntem
+# 22 yazıda ayrıştı; incelenen bütün ayrışmalarda genel doğruydu. Testte (elle bakılan 10 görüntü) yanlış bağlantı 6 → 2.
+MATCH_METHOD = os.environ.get("OCR_MATCH_METHOD", "genel")
 # Genel atamada eşitlik bozucu: kenar uzaklığı eşitse (ikisi de değiyorsa) merkezi yakın olan seçilsin. Küçük olmalı ki
 # kenar uzaklığını ezmesin.
 TIE_WEIGHT = 1e-3

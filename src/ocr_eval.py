@@ -304,6 +304,30 @@ def tune_context(folder):
     return table
 
 
+def score_context(folder, margin, split="test"):
+    """Resmî/ince ayarlı model × bağlamlı çözme açık/kapalı × gerçek/YOLO kutu ölçümü. Pay doğrulamada seçilmiş olmalı.
+
+    Çıktı: baglam_sonuclari_<split>.csv. YOLO ölçümünde bulunamayan yazı boş okunmuş sayılır (score ile aynı kural).
+    """
+    rows = []
+    for model in [m for m in ("resmi", "ince_ayar") if (Path(folder) / f"okuma_{m}_gercek.csv").exists()]:
+        truth, truth_arrays, characters = load_model_readings(folder, model, "gercek")
+        detected, det_arrays, _ = load_model_readings(folder, model, "yolo")
+        truth, detected = truth[truth.split == split], detected[detected.split == split]
+        caches = {"gercek": context_cache(truth, truth_arrays, characters, components_by_image("gercek", folder)),
+                  "yolo": context_cache(detected, det_arrays, characters, components_by_image("yolo", folder))}
+        for use in (0.0, margin):
+            frame = detected.copy()
+            frame["okunan"] = apply_context(detected, caches["yolo"], use)
+            for source, texts in (("gercek_kutu", apply_context(truth, caches["gercek"], use)), ("yolo_kutu", pair_with_truth(truth, frame))):
+                rows.append({"model": model, "baglam_payi": use, "olcum": f"{split}_{source}", **text_metrics(truth.gercek, texts),
+                             **value_metrics(truth.gercek, texts)})
+                print(rows[-1], flush=True)
+    table = pd.DataFrame(rows)
+    table.to_csv(Path(folder) / f"baglam_sonuclari_{split}.csv", index=False, encoding="utf-8-sig")
+    return table
+
+
 def edit_distance(a, b):
     """Levenshtein uzaklığı: a'yı b'ye çevirmek için gereken en az ekleme, silme, değiştirme sayısı."""
     previous = list(range(len(b) + 1))
