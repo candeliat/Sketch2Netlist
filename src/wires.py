@@ -39,7 +39,35 @@ NET_COLORS = 24       # Görselde düğüm renklerinin sayısı (tekrar eder; ko
 # uçlarını kendine çekip gerçek bağlantıyı koparabiliyor (C276 denemesinde görüldü).
 NON_CONDUCTIVE = {"text"}
 TEXT_ERASE_PAD = 0.1  # Yazı kutusu silinirken her yana kutu boyunun bu oranı kadar pay (mürekkep kutudan taşabiliyor).
+# Aynı elemana farklı sınıfla iki kutu konmuşsa (YOLO'nun NMS'i sınıf başına) düşük güvenli olan atılır. Neden 0,5: yaygın NMS
+# eşiği; doğrulamada 0,3/0,5/0,7 aynı sonucu verdi (74 fazla kutudan 17-19'u gitti, doğru eşleşme kaybı 0).
+OVERLAP_IOU = 0.5
 DRAW_THICKNESS = 3    # Görseldeki çizgi kalınlığı (piksel, 1000 px'lik görüntü için; boyutla ölçeklenir).
+
+
+def box_iou(a, b):
+    """İki (x1, y1, x2, y2) kutusunun kesişim / birleşim oranı."""
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h
+    return w * h / union if union > 0 else 0.0
+
+
+def overlapping_duplicates(detections, threshold=OVERLAP_IOU):
+    """Sınıftan bağımsız çakışma ayıklaması: başka bir elemanla IoU'su eşiği aşan düşük güvenli kutuların sıraları (küme).
+
+    Neden: aynı elemanda iki kutu ikisi de uç alır ve sahte bağlantılar üretir. Yazı ve kesişim kutuları hesaba katılmaz.
+    Güveni olmayan (elle etiketli) kutular 1 sayılır.
+    """
+    candidates = [i for i, d in enumerate(detections) if d["sinif"] not in NON_CONDUCTIVE | {"crossover"}]
+    candidates.sort(key=lambda i: -detections[i].get("guven", 1.0))
+    kept, dropped = [], set()
+    for i in candidates:
+        if any(box_iou(detections[i]["kutu"], detections[j]["kutu"]) > threshold for j in kept):
+            dropped.add(i)
+        else:
+            kept.append(i)
+    return dropped
 
 
 def to_components(detections, use_crossover=USE_CROSSOVER):
@@ -49,8 +77,9 @@ def to_components(detections, use_crossover=USE_CROSSOVER):
     Eksen hizalı kutu 4 köşeli çokgen olarak verilir (hazır kod döndürülmüş kutu da kabul ediyor; bizim YOLO'muz eksen hizalı).
     """
     components, origin = [], []
+    dropped = overlapping_duplicates(detections)
     for index, det in enumerate(detections):
-        if det["sinif"] in NON_CONDUCTIVE or (det["sinif"] == "crossover" and not use_crossover):
+        if index in dropped or det["sinif"] in NON_CONDUCTIVE or (det["sinif"] == "crossover" and not use_crossover):
             continue
         x1, y1, x2, y2 = (int(round(v)) for v in det["kutu"])
         components.append((CLASS_IDS.get(det["sinif"], CLASS_IDS["other_component"]),
@@ -60,15 +89,19 @@ def to_components(detections, use_crossover=USE_CROSSOVER):
 
 
 def wire_input(image_bgr, source=WIRE_INPUT):
-    """Tel çıkarıcıya verilecek gri görüntü. "ikili": Aşama 3 ikilisi (mürekkep 0, kâğıt 255), "gri": düz gri görüntü.
+    """Tel çıkarıcıya verilecek gri görüntü. "ikili": Aşama 3 ikilisi (mürekkep 0, kâğıt 255), "ikili_temiz": defter çizgileri
+    silinmiş ikili, "gri": düz gri görüntü.
 
     Neden ikili de var: Aşama 3'te gölge düzeltmeli eşikleme bizim katkımız; çizgili defter kâğıdında hazır eşiklemeden
     iyi olup olmadığı doğrulamada ölçülür.
     """
     gray = preprocessing.to_gray(image_bgr)
-    if source != "ikili":
+    if source == "gri":
         return gray
-    return np.where(preprocessing.binarize(gray) > 0, 0, 255).astype(np.uint8)
+    ink = preprocessing.binarize(gray)
+    if source == "ikili_temiz":  # defter çizgileri silinmiş ikili (çizgili kâğıt için)
+        ink = preprocessing.remove_rulings(ink)
+    return np.where(ink > 0, 0, 255).astype(np.uint8)
 
 
 def erase_texts(gray, detections, pad=TEXT_ERASE_PAD):

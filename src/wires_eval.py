@@ -24,7 +24,7 @@ LIMIT = int(os.environ.get("WIRES_LIMIT", 0))  # 0 = hepsi; deneme sürümünde 
 SPLITS = ("val", "test")
 IOU_MATCH = 0.3  # Referans poligonu ile kutunun eşleşme eşiği. Neden 0,3: poligonlar kaba çizilmiş (yazarlarla aynı eşik).
 # Denenen ayarlar: (kesişim elemanı verilsin mi, tel çıkarıcının girdisi).
-VARIANTS = [(True, "gri"), (False, "gri"), (True, "ikili"), (False, "ikili")]
+VARIANTS = [(True, "gri"), (False, "gri"), (True, "ikili"), (False, "ikili"), (True, "ikili_temiz"), (False, "ikili_temiz")]
 YOLO_CONF = 0.25      # Uygulamadaki eşikle aynı.
 REVISION2 = wires.THIRD_PARTY / "wire_detection" / "benchmark" / "revision2"
 
@@ -192,7 +192,8 @@ def pair_counts(reference, frame, effective_wh, prediction):
     keys = list(elements)
     truth = set(wires.component_pairs({i: n for i, n in enumerate(reference["nets"])}, set(keys)))
     dets = prediction["tespitler"]
-    electrical = [i for i, d in enumerate(dets) if is_electrical(d["sinif"])]
+    dropped = wires.overlapping_duplicates(dets)  # tel aşamasının attığı çift kutular eşleşmeye de girmez
+    electrical = [i for i, d in enumerate(dets) if is_electrical(d["sinif"]) and i not in dropped]
     match = match_boxes([elements[k] for k in keys], [dets[i]["kutu"] for i in electrical])
     to_ref = {electrical[p]: keys[r] for p, r in match.items()}
     nodes = {int(k): v for k, v in (prediction["dugumler"] or {}).items()}

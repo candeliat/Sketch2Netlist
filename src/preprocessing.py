@@ -61,6 +61,22 @@ MIN_COMPONENT_AREA = 100
 # neredeyse hiç cezalandırmaz; kablo takibinde gerekirse Aşama 6'da ayrıca açılacak.
 CLOSE_PX = 0
 
+# --- Defter çizgisi silme (Aşama 6) ---
+# Bu uzunluktan (kısa kenarın oranı) uzun düz çizgiler aday sayılır. Neden 0.35: defter çizgileri sayfa boyu uzanır; doğrulamadaki
+# elle bakılan görüntülerde kısa tel parçaları bu sınırın altında kaldı.
+RULING_MIN_LENGTH_RATIO = 0.35
+# Hough'ta bir çizgi üstündeki boşluk sınırı (uzun kenarın oranı). Neden: defter çizgisi kalem telleriyle kesişip yer yer
+# kopuyor; %1'lik boşluklar tek çizgi sayılır.
+RULING_MAX_GAP_RATIO = 0.01
+# Hough açı adımı (derece). Neden 0.25: fotoğraftaki hafif eğik çizgiler de tek parça bulunsun.
+RULING_ANGLE_STEP_DEG = 0.25
+# Bir çizgi, yarı kalınlığı kalem yarı kalınlığının bu oranından azsa defter çizgisidir. Neden 0.7: doğrulama maskelerinde
+# defter çizgisi kalemin ~yarısı kalınlıkta (d23: 2.3 / 4.2, d26: 1.0 / 3.3 piksel); 0.7 iki grubun arasında kalıyor.
+RULING_THIN_RATIO = 0.7
+# Yerel yarı kalınlık için komşuluk (piksel). Neden 5: uzaklık dönüşümünün en büyüğü çizginin ortasında; 5x5 pencere
+# kenardaki piksellere de ortadaki değeri verir.
+RULING_WIDTH_WINDOW_PX = 5
+
 
 def resize_to_work(image, max_side=WORK_MAX_SIDE):
     """Uzun kenarı max_side'ı aşan görüntüyü küçültür. Girdi/çıktı: görüntü. INTER_AREA ince çizgileri ortalayarak korur."""
@@ -263,3 +279,51 @@ def preprocess(image_bgr, out_dir=None, perspective=True, method=DEFAULT_METHOD,
     ink = clean_mask(ink, **(clean or {}))
     save_step(out_dir, "06_temiz.png", 255 - ink)
     return image_bgr, ink
+
+
+def local_half_width(ink):
+    """Her mürekkep pikseli için yaklaşık yarı çizgi kalınlığı (uzaklık dönüşümünün yerel en büyüğü). Girdi: bool maske."""
+    distance = cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 3)
+    return cv2.dilate(distance, np.ones((RULING_WIDTH_WINDOW_PX,) * 2, np.uint8))
+
+
+def long_segments(ink):
+    """Olasılıksal Hough ile uzun düz çizgi parçaları [(x1, y1, x2, y2)]. Girdi: bool maske."""
+    short_side = min(ink.shape)
+    length = int(RULING_MIN_LENGTH_RATIO * short_side)
+    segments = cv2.HoughLinesP(ink.astype(np.uint8) * 255, 1, np.deg2rad(RULING_ANGLE_STEP_DEG), threshold=length // 2,
+                               minLineLength=length, maxLineGap=int(RULING_MAX_GAP_RATIO * max(ink.shape)))
+    return [] if segments is None else [tuple(int(v) for v in s) for s in segments[:, 0]]
+
+
+def segment_width(half, ink, segment):
+    """Bir çizgi parçası boyunca mürekkep piksellerinin ortanca yarı kalınlığı (mürekkep yoksa 0)."""
+    line = np.zeros(ink.shape, np.uint8)
+    cv2.line(line, segment[:2], segment[2:], 1, 1)
+    on_ink = (line > 0) & ink
+    return float(np.median(half[on_ink])) if on_ink.any() else 0.0
+
+
+def remove_rulings(ink):
+    """Defter çizgilerini siler: kalemden belirgin ince, uzun düz çizgiler. Girdi/çıktı: maske (mürekkep 255).
+
+    Neden kalınlık: çizgili kâğıtta defter çizgileri ikili görüntüde kalıyor ve tel sanılıyor (Aşama 6 doğrulamasında çizer 23
+    ve 26'nın en kötü hatası). Uzun ve düz olmak tek başına yetmez, dış çevre telleri de öyle; ama kalemden incedirler.
+    Silinirken yalnız ince pikseller silinir, böylece defter çizgisini kesen kalem telleri kopmaz.
+    """
+    mask = ink > 0
+    half = local_half_width(mask)
+    segments = long_segments(mask)
+    near_lines = np.zeros(mask.shape, np.uint8)
+    for segment in segments:
+        cv2.line(near_lines, segment[:2], segment[2:], 1, 9)
+    rest = mask & (near_lines == 0)
+    if not segments or not rest.any():
+        return ink
+    thin = RULING_THIN_RATIO * float(np.median(half[rest]))  # kalem kalınlığı, uzun çizgilerden uzaktaki mürekkepten
+    erase = np.zeros(mask.shape, np.uint8)
+    for segment in segments:
+        width = segment_width(half, mask, segment)
+        if width < thin:
+            cv2.line(erase, segment[:2], segment[2:], 1, int(2 * np.ceil(width) + 3))
+    return np.where(mask & ~((erase > 0) & (half <= thin)), 255, 0).astype(np.uint8)
