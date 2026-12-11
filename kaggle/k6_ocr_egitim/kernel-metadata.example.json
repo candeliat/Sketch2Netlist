@@ -1,0 +1,17 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-6-ocr-egitim",
+  "title": "kaggle-6-ocr-egitim",
+  "code_file": "../../notebooks/kaggle_6_ocr_egitim.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama"
+  ],
+  "model_sources": []
+}

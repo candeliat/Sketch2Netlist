@@ -27,6 +27,8 @@ DATA = Path(os.environ.get("OCR_DATA", "/tmp/ocr_veri"))
 OUT = Path(os.environ.get("OCR_OUT", "/kaggle/working/asama5"))
 # Eğitim çizeri başına alınan şema sayısı. Neden: her çizerden eşit örnek; aynı şemanın tekrar fotoğrafları alınmaz.
 TRAIN_CIRCUITS_PER_DRAFTER = int(os.environ.get("OCR_TRAIN_N", 6))
+# Doğrulama çizerlerini de oku (Aşama 5c: aday seçimi ve bağlama yöntemi doğrulamada seçilir, testte bir kez ölçülür).
+INCLUDE_VAL = os.environ.get("OCR_VAL", "0") == "1"
 TEST_LIMIT = int(os.environ.get("OCR_TEST_N", 0))  # 0 = bütün test görüntüleri; küçük yerel deneme için sınırlanabilir.
 TUNE_SAMPLES = int(os.environ.get("OCR_TUNE_N", 1500))  # Ayar seçiminde okunan yazı sayısı.
 SEED = 0
@@ -49,7 +51,8 @@ def choose_images(manifest):
     test = test.sample(TEST_LIMIT, random_state=SEED) if TEST_LIMIT else test
     train = manifest[manifest.split == "train"].sample(frac=1, random_state=SEED)
     train = train.assign(circuit=train["sample"].str.split("_").str[0]).drop_duplicates(["drafter", "circuit"])
-    return pd.concat([test, train.groupby("drafter").head(TRAIN_CIRCUITS_PER_DRAFTER)]).drop(columns="circuit")
+    val = manifest[manifest.split == "val"] if INCLUDE_VAL else manifest.iloc[:0]
+    return pd.concat([test, val, train.groupby("drafter").head(TRAIN_CIRCUITS_PER_DRAFTER)]).drop(columns="circuit")
 
 
 def load_image(row):
@@ -88,12 +91,12 @@ def prepare():
 
 
 def run_yolo():
-    """Test görüntülerinde eğitilmiş modeli çalıştırır; bütün tespitleri kaydeder."""
+    """Test (ve OCR_VAL=1 ise doğrulama) görüntülerinde eğitilmiş modeli çalıştırır; bütün tespitleri kaydeder."""
     from ultralytics import YOLO
     weights = [p for p in INPUT.rglob("best.pt") if "egitim_ciktilari" in str(p)]
     model, rows = YOLO(str(weights[0])), []
     print("model", weights[0])
-    for image in pd.read_csv(OUT / "goruntuler.csv").query("split == 'test'").itertuples():
+    for image in pd.read_csv(OUT / "goruntuler.csv").query("split in ('test', 'val')").itertuples():
         result = model.predict(load_image(image), imgsz=YOLO_IMG_SIZE, conf=0.25, max_det=1000, verbose=False)[0]
         for box, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
             rows.append([image.split, image.drafter, image.yolo_name, result.names[int(cls)], *box, conf])
@@ -117,7 +120,10 @@ def load_engine(name):
 
 
 def read_boxes(boxes, images, read, pad_ratio):
-    """Kutuları okur. Çıktı: boxes + her yön için metin_/guven_ sütunları (0, 90, 270)."""
+    """Kutuları okur. Çıktı: boxes + her yön için metin_/guven_ sütunları (0, 90, 270).
+
+    read ek dizi döndürüyorsa (read_paddle_topk) bunlar da "diziler" özniteliğinde {(satır, açı): (ids, probs)} olarak gelir.
+    """
     texts, keys, crops = {}, [], []
 
     def flush():
@@ -139,6 +145,7 @@ def read_boxes(boxes, images, read, pad_ratio):
     for angle in (0, 90, 270):
         out[f"metin_{angle}"] = [texts.get((i, angle), ("", np.nan))[0] for i in out.index]
         out[f"guven_{angle}"] = [texts.get((i, angle), ("", np.nan))[1] for i in out.index]
+    out.attrs["diziler"] = {key: result[2:] for key, result in texts.items() if len(result) > 2}
     return out
 
 
@@ -186,6 +193,115 @@ def read_all(engine):
         if source == "gercek":
             for split, part in result.groupby("split"):
                 print("  ", split, text_metrics(part.gercek, final_text(part)), flush=True)
+
+
+def save_arrays(arrays, path):
+    """{(satır, açı): (ids, probs)} sözlüğünü tek npz dosyasına yazar (değişken uzunluklu diziler uç uca eklenir)."""
+    keys = sorted(arrays)
+    lengths = [len(arrays[k][0]) for k in keys]
+    np.savez_compressed(path, keys=np.array(keys, dtype=np.int64).reshape(-1, 2), lengths=np.array(lengths, dtype=np.int32),
+                        ids=np.concatenate([arrays[k][0] for k in keys]), probs=np.concatenate([arrays[k][1] for k in keys]))
+
+
+def load_arrays(path):
+    """save_arrays'in tersi. Çıktı: {(satır, açı): (ids, probs)}."""
+    data = np.load(path)
+    ends = np.cumsum(data["lengths"])
+    return {tuple(k): (data["ids"][e - n:e], data["probs"][e - n:e])
+            for k, n, e in zip(data["keys"].tolist(), data["lengths"], ends)}
+
+
+def read_candidates():
+    """Resmî ve (varsa) ince ayarlı PaddleOCR ile doğrulama+test gerçek kutularını ve YOLO kutularını okur; adayları saklar."""
+    import paddleocr  # noqa: F401 — PyTorch'tan önce (bkz. load_engine)
+    pad = float((OUT / "bosluk.txt").read_text()) if (OUT / "bosluk.txt").exists() else ocr.CROP_PAD_RATIO
+    images = pd.read_csv(OUT / "goruntuler.csv").set_index("yolo_name", drop=False)
+    detected = pd.read_csv(OUT / "yolo_kutular.csv")
+    tuned = [p.parent for p in INPUT.rglob("ocr_egitim/model/inference.yml")]
+    for name, model_dir in (("resmi", None), *((("ince_ayar", str(tuned[0])),) if tuned else ())):
+        model = ocr.load_paddle(device="gpu:0", model_dir=model_dir)
+        # JSON: listede boşluk karakteri de var; satır satır yazmak onu kaybettirebilirdi.
+        (OUT / f"karakterler_{name}.json").write_text(json.dumps(ocr.paddle_characters(model), ensure_ascii=False), encoding="utf-8")
+        for source, boxes in (("gercek", truth_texts()), ("yolo", detected[detected.sinif == "text"])):
+            start = time.time()
+            result = read_boxes(boxes, images, lambda crops: ocr.read_paddle_topk(model, crops), pad)
+            save_arrays(result.attrs.pop("diziler"), OUT / f"olasilik_{name}_{source}.npz")
+            result.to_csv(OUT / f"okuma_{name}_{source}.csv", index=False)
+            print(name, source, len(result), f"{(time.time() - start) / 60:.1f} dk", flush=True)
+
+
+CONTEXT_MARGINS = (0.5, 1.0, 2.0, 3.0, 5.0, 8.0)  # Doğrulamada denenen paylar (log olasılık; 1 ≈ e kat daha az olası).
+
+
+def components_by_image(source, folder):
+    """Görüntü adı → [{"kutu", "sinif"}] elemanlar. Gerçek kutu ölçümünde gerçek elemanlar, YOLO ölçümünde tespitler."""
+    frame = pd.read_csv(Path(folder) / ("gercek_kutular.csv" if source == "gercek" else "yolo_kutular.csv"), keep_default_na=False)
+    frame = frame[~frame.sinif.isin(ocr.NOT_COMPONENTS)]
+    return {name: [{"kutu": box, "sinif": cls} for box, cls in zip(g[["x1", "y1", "x2", "y2"]].to_numpy(float).tolist(), g.sinif)]
+            for name, g in frame.groupby("goruntu")}
+
+
+def chosen_angle(row):
+    """final_text'in seçtiği metnin açısı (olasılık tablosu o açının okumasından alınır)."""
+    readings = {a: (str(row[f"metin_{a}"]), row[f"guven_{a}"]) for a in (0, 90, 270)}
+    readings = {a: r for a, r in readings.items() if a == 0 or not pd.isna(r[1])}
+    best = ocr.pick_rotation(readings)
+    return next(a for a, r in readings.items() if r == best)
+
+
+def context_cache(frame, arrays, characters, components):
+    """Bağlama uymayan okumaların CTC adaylarını bir kez hesaplar. Çıktı: {satır: (yakın sınıflar, {aday: log olasılık})}.
+
+    Neden önbellek: pay değerleri denenirken aday listesi değişmez; yalnız seçim değişir.
+    """
+    from src import ctc
+    cache = {}
+    for index, row in frame.iterrows():
+        box = [row.x1, row.y1, row.x2, row.y2]
+        classes = ocr.nearby_classes(box, components.get(row.goruntu, []))
+        key = (index, chosen_angle(row))
+        if classes and key in arrays and not ocr.fits_context(row.okunan, classes):
+            cache[index] = (classes, ctc.candidates(*arrays[key], characters, ocr.reading_variants))
+    return cache
+
+
+def apply_context(frame, cache, margin):
+    """Önbellekteki adaylardan pay ile seçim yapar. Çıktı: yeni okunan metinler (Series)."""
+    from src import ctc
+    texts = frame.okunan.copy()
+    for index, (classes, scored) in cache.items():
+        if margin > 0 and scored:
+            texts[index] = ctc.choose(scored, lambda t, c=classes: ocr.fits_context(t, c), margin)
+    return texts
+
+
+def load_model_readings(folder, model, source):
+    """k7 çıktısından bir modelin okumalarını, olasılık tablolarını ve karakter listesini yükler."""
+    folder = Path(folder)
+    frame = pd.read_csv(folder / f"okuma_{model}_{source}.csv", dtype={"gercek": str, "metin_0": str, "metin_90": str, "metin_270": str},
+                        keep_default_na=False)
+    for column in ("guven_0", "guven_90", "guven_270"):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame["okunan"] = final_text(frame)
+    characters = json.loads((folder / f"karakterler_{model}.json").read_text(encoding="utf-8"))
+    return frame, load_arrays(folder / f"olasilik_{model}_{source}.npz"), characters
+
+
+def tune_context(folder):
+    """Bağlamlı çözmenin payını DOĞRULAMA çizerlerinde seçer (gerçek kutular, değer doğruluğu). Çıktı: baglam_ayari.csv."""
+    rows = []
+    for model in [m for m in ("resmi", "ince_ayar") if (Path(folder) / f"okuma_{m}_gercek.csv").exists()]:
+        frame, arrays, characters = load_model_readings(folder, model, "gercek")
+        val = frame[frame.split == "val"]
+        cache = context_cache(val, arrays, characters, components_by_image("gercek", folder))
+        for margin in (0.0, *CONTEXT_MARGINS):
+            texts = apply_context(val, cache, margin)
+            rows.append({"model": model, "pay": margin, "degisen": int((texts != val.okunan).sum()), "aday_bakilan": len(cache),
+                         **text_metrics(val.gercek, texts), **value_metrics(val.gercek, texts)})
+            print(rows[-1], flush=True)
+    table = pd.DataFrame(rows)
+    table.to_csv(Path(folder) / "baglam_ayari.csv", index=False, encoding="utf-8-sig")
+    return table
 
 
 def edit_distance(a, b):
@@ -296,7 +412,7 @@ def smoke_test_torch():
 
 STEPS = {"dene_torch": smoke_test_torch, "dene_paddle": lambda: smoke_test("paddle"), "hazirla": prepare, "yolo": run_yolo, "ayar": tune,
          "paddle": lambda: read_all("paddle"), "easyocr": lambda: read_all("easyocr"),
-         "puanla": lambda: print(score(OUT, OUT / "ocr_sonuclari.csv").T.to_string())}
+         "adaylar": read_candidates, "puanla": lambda: print(score(OUT, OUT / "ocr_sonuclari.csv").T.to_string())}
 
 if __name__ == "__main__":
     STEPS[sys.argv[1]]()

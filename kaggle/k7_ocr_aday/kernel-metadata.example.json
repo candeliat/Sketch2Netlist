@@ -1,0 +1,19 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-7-ocr-aday",
+  "title": "kaggle-7-ocr-aday",
+  "code_file": "../../notebooks/kaggle_7_ocr_aday.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-6-ocr-egitim"
+  ],
+  "model_sources": []
+}

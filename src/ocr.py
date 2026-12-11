@@ -2,6 +2,7 @@
 
 Akış: text kutusunu kırp → OCR ile oku → metni normalleştir → elektriksel değere çevir → en yakın uygun elemana ata.
 """
+import os
 import re
 
 import cv2
@@ -14,6 +15,8 @@ CROP_PAD_RATIO = 0.0
 TALL_RATIO = 1.5
 # Neden bu model: PP-OCRv6'nın varsayılan tanıma modeli; karakter listesinde Ω ve µ var (EasyOCR'ınkinde yok).
 PADDLE_MODEL = "PP-OCRv6_medium_rec"
+# İnce ayarlanmış modelin klasörü (inference.json/.pdiparams/.yml). Boşsa resmî model kullanılır.
+PADDLE_MODEL_DIR = os.environ.get("OCR_MODEL_DIR") or None
 BATCH_SIZE = 32
 
 # Aynı görünen Unicode karakterleri tek biçime indirir (Ohm işareti → Yunanca omega, Yunanca mü → mikro işareti).
@@ -64,6 +67,16 @@ REF_FIXES = [(re.compile(r"^(R|C|L|D|Q|T|U|S|IC|SW)[Il|i]$"), r"\g<1>1"), (re.co
 REF_RE = re.compile(r"^(?P<letters>[A-Za-z]{1,3})_?(?P<number>\d{1,3})$")
 # Değer ya da ad taşımayan sınıflar; yazılar bunlara bağlanmaz.
 NOT_COMPONENTS = {"text", "junction", "crossover", "terminal"}
+# Bağlama yöntemi: "genel" (Macar algoritması) ya da "acgozlu". Seçim doğrulama çizerlerinde yapılacak (bkz. ILERLEME).
+MATCH_METHOD = os.environ.get("OCR_MATCH_METHOD", "acgozlu")
+# Genel atamada eşitlik bozucu: kenar uzaklığı eşitse (ikisi de değiyorsa) merkezi yakın olan seçilsin. Küçük olmalı ki
+# kenar uzaklığını ezmesin.
+TIE_WEIGHT = 1e-3
+# Aday olmayan çiftin bedeli. Neden sonlu: linear_sum_assignment sonsuz bedelle her durumda çalışmıyor.
+FORBIDDEN_COST = 1e12
+# Bağlamlı çözmede pay (log olasılık): elemana uyan aday en olası okumadan en çok bu kadar düşükse seçilir. 0 = kapalı.
+# Değer doğrulama çizerlerinde seçilir (ocr_eval "baglam" adımı); test bir kez ölçülür.
+CONTEXT_MARGIN = float(os.environ.get("OCR_CONTEXT_MARGIN", 0))
 # Yazı elemandan en fazla bu kadar uzakta olabilir (elemanın uzun kenarının katı). Neden: uzak yazı başka bir şeye aittir.
 MAX_MATCH_DISTANCE = 1.5
 
@@ -91,11 +104,11 @@ def rotations(crop):
     return views
 
 
-def load_paddle(device="cpu"):
+def load_paddle(device="cpu", model_dir=PADDLE_MODEL_DIR):
     """PaddleOCR'ın yalnız tanıma modelini yükler. Neden: yazının yerini zaten YOLO buluyor, OCR'ın tespit kısmı gereksiz."""
     from paddleocr import TextRecognition
     # enable_mkldnn=False: PaddlePaddle 3.3.1'in oneDNN yolu Windows'ta hata veriyor (Aşama 0'da görüldü).
-    return TextRecognition(model_name=PADDLE_MODEL, device=device, enable_mkldnn=False)
+    return TextRecognition(model_name=PADDLE_MODEL, model_dir=model_dir, device=device, enable_mkldnn=False)
 
 
 def read_paddle(model, crops):
@@ -103,6 +116,71 @@ def read_paddle(model, crops):
     if not crops:
         return []
     return [(r["rec_text"], float(r["rec_score"])) for r in model.predict(crops, batch_size=BATCH_SIZE)]
+
+
+def read_paddle_topk(model, crops):
+    """read_paddle gibi okur; ayrıca her kırpıntının adım başına en olası K karakterini döndürür (ctc.compress).
+
+    Çıktı: [(metin, güven, ids, probs)]. Neden kanca: PaddleX olasılık tablosunu yalnız iç çözücüsüne (post_op) veriyor;
+    çözücüyü sarıp tabloyu yakalıyoruz. Sıkıştırma hemen yapılır, yoksa tam tablolar GB'larca bellek tutar.
+    """
+    from src import ctc
+    predictor = model.paddlex_predictor
+    original, captured = predictor.post_op, []
+
+    def hook(pred, **kwargs):
+        captured.extend(ctc.compress(p) for p in np.asarray(pred[0]))
+        return original(pred, **kwargs)
+
+    predictor.post_op = hook
+    try:
+        texts = read_paddle(model, crops)
+    finally:
+        predictor.post_op = original
+    return [(text, score, ids, probs) for (text, score), (ids, probs) in zip(texts, captured)]
+
+
+def paddle_characters(model):
+    """Modelin karakter listesi (0: blank). Olasılık tablosundaki sıra numaralarını harfe çevirmek için."""
+    return list(model.paddlex_predictor.post_op.character)
+
+
+def reading_variants(text):
+    """Kuralların bir okuma için önerdiği düzeltilmiş metinler (birim hataları, rakama benzeyen harfler, ad düzeltmeleri).
+
+    Neden ayrı: bağlamlı çözmede bu öneriler doğrudan uygulanmaz, CTC ile görüntüye ne kadar uyduklarına bakılır.
+    """
+    text = normalize_text(text)
+    out = {apply_rules(text, MISREAD_RULES), apply_rules(text, REF_FIXES)}
+    match = re.match(r"^([+-]?[\dOoQDlI|iZzSsB.,]+)(.*)$", text)
+    if match and any(c.isdigit() for c in text):
+        out.add(apply_rules(match[1].translate(DIGIT_LOOKALIKES) + match[2], MISREAD_RULES))
+    return out - {text}
+
+
+def nearby_classes(box, components, max_distance=MAX_MATCH_DISTANCE):
+    """Yazı kutusunun bağlanabileceği uzaklıktaki eleman sınıfları (match_texts ile aynı sınır)."""
+    return {c["sinif"] for c in components
+            if box_distance(box, c["kutu"]) <= max_distance * max(c["kutu"][2] - c["kutu"][0], c["kutu"][3] - c["kutu"][1])}
+
+
+def fits_context(text, classes):
+    """Metin yakındaki elemanlardan birine değer ya da ad olarak bağlanabilir mi?"""
+    value, reference = parse_value(text), parse_reference(text)
+    return bool(value and any(value_fits_class(value, c) for c in classes)) or bool(reference and reference["siniflar"] & classes)
+
+
+def decode_in_context(text, arrays, characters, classes, margin=CONTEXT_MARGIN):
+    """Bağlamlı çözme: okuma yakındaki elemana uymuyorsa CTC adayları arasından uyanı arar.
+
+    Girdi: hazır sistemin okuması, (ids, probs) (ctc.compress), karakter listesi, yakındaki sınıflar, pay. Çıktı: metin.
+    Okuma zaten uyuyorsa ya da pay 0 ise dokunulmaz. Neden: yalnız şüpheli okumalarda görüntünün başka bir yorumuna bakılır.
+    """
+    from src import ctc
+    if margin <= 0 or not classes or fits_context(text, classes):
+        return text
+    scored = ctc.candidates(*arrays, characters, reading_variants)
+    return ctc.choose(scored, lambda t: fits_context(t, classes), margin) if scored else text
 
 
 def load_easyocr(gpu=False):
@@ -216,32 +294,66 @@ def box_distance(a, b, metric="kenar"):
     return float(np.hypot(max(b[0] - a[2], a[0] - b[2], 0), max(b[1] - a[3], a[1] - b[3], 0)))
 
 
-def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTANCE):
-    """Yazıları elemanlara atar.
+def candidate_pairs(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTANCE):
+    """Türü uyan ve yeterince yakın (yazı, eleman) çiftleri. Çıktı: [(uzaklık, merkez uzaklığı, i, j, tür)].
 
-    Girdi: texts = [{"kutu", "metin"}], components = [{"kutu", "sinif"}].
-    Çıktı: [{"yazi": i, "eleman": j, "tur": "deger"/"ad", "uzaklik": piksel}].
-    Kural: (1) yalnız türü uyan çiftler aday olur, (2) adaylar uzaklığa göre sıralanır, (3) en yakından başlayarak atanır;
-    her yazı bir elemana, her elemana en çok bir değer ve bir ad gider.
+    Tür: değerin birimi elemana uyuyorsa "deger", ad harfi elemanın sınıfına uyuyorsa "ad"; ikisi de değilse aday olmaz.
     """
     pairs = []
     for i, text in enumerate(texts):
         value, reference = parse_value(text["metin"]), parse_reference(text["metin"])
         for j, comp in enumerate(components):
-            kind = "deger" if value and value_fits_class(value, comp["sinif"]) else \
-                   "ad" if reference and comp["sinif"] in reference["siniflar"] else None
+            kind = "deger" if value and value_fits_class(value, comp["sinif"]) else                    "ad" if reference and comp["sinif"] in reference["siniflar"] else None
             x1, y1, x2, y2 = comp["kutu"]
-            distance = box_distance(text["kutu"], comp["kutu"], metric)
             if kind and box_distance(text["kutu"], comp["kutu"]) <= max_distance * max(x2 - x1, y2 - y1):
-                # Eşitlikte (iki kutuya da değiyorsa) merkezi yakın olan öne geçer.
-                pairs.append((distance, box_distance(text["kutu"], comp["kutu"], "merkez"), i, j, kind))
-    used_texts, used_slots, matches = set(), set(), []
+                pairs.append((box_distance(text["kutu"], comp["kutu"], metric),
+                              box_distance(text["kutu"], comp["kutu"], "merkez"), i, j, kind))
+    return pairs
+
+
+def assign_greedy(pairs):
+    """En yakın çiftten başlayarak atar (eşitlikte merkezi yakın olan önce). Çıktı: [(i, j, tür, uzaklık)]."""
+    used_texts, used_slots, chosen = set(), set(), []
     for distance, _, i, j, kind in sorted(pairs):
         if i not in used_texts and (j, kind) not in used_slots:
             used_texts.add(i)
             used_slots.add((j, kind))
-            matches.append({"yazi": i, "eleman": j, "tur": kind, "uzaklik": round(distance, 1)})
-    return matches
+            chosen.append((i, j, kind, distance))
+    return chosen
+
+
+def assign_global(pairs):
+    """Bütün atamaları birlikte seçer: önce bağlanan yazı sayısı en çok, sonra toplam uzaklık en az (Macar algoritması).
+
+    Neden: açgözlü yöntem alt alta dizili benzer elemanlarda (D1, D2, D3) bir yanlış seçimle bütün sırayı kaydırıyor.
+    Yöntem: satırlar yazılar, sütunlar (eleman, tür) yuvaları + her yazı için bir "bağlanmadı" sütunu. Bağlanmamanın bedeli
+    bütün gerçek uzaklıklardan büyük seçilir; böylece önce eşleşme sayısı, sonra toplam uzaklık en iyilenir.
+    """
+    from scipy.optimize import linear_sum_assignment
+    if not pairs:
+        return []
+    distance = {(i, j, kind): d for d, _, i, j, kind in pairs}
+    texts, slots = sorted({p[2] for p in pairs}), sorted({(p[3], p[4]) for p in pairs})
+    row, col = {t: k for k, t in enumerate(texts)}, {s: k for k, s in enumerate(slots)}
+    cost = np.full((len(texts), len(slots) + len(texts)), FORBIDDEN_COST)
+    for d, center, i, j, kind in pairs:
+        cost[row[i], col[(j, kind)]] = d + TIE_WEIGHT * center
+    unmatched = 1 + 2 * cost[cost < FORBIDDEN_COST].max()  # Her gerçek atamadan pahalı.
+    cost[:, len(slots):][np.diag_indices(len(texts))] = unmatched
+    rows, cols = linear_sum_assignment(cost)
+    return [(texts[r], *slots[c], distance[(texts[r], *slots[c])]) for r, c in zip(rows, cols) if c < len(slots)]
+
+
+def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTANCE, method=MATCH_METHOD):
+    """Yazıları elemanlara atar.
+
+    Girdi: texts = [{"kutu", "metin"}], components = [{"kutu", "sinif"}], method = "genel" ya da "acgozlu".
+    Çıktı: [{"yazi": i, "eleman": j, "tur": "deger"/"ad", "uzaklik": piksel}]. Her yazı bir elemana, her elemana en çok
+    bir değer ve bir ad gider.
+    """
+    pairs = candidate_pairs(texts, components, metric, max_distance)
+    chosen = assign_global(pairs) if method == "genel" else assign_greedy(pairs)
+    return [{"yazi": i, "eleman": j, "tur": kind, "uzaklik": round(d, 1)} for i, j, kind, d in sorted(chosen)]
 
 
 def format_value(value, class_name):
