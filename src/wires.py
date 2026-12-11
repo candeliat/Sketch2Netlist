@@ -30,10 +30,11 @@ CLASS_IDS = {"capacitor.polarized": 3, "capacitor.unpolarized": 4, "crossover": 
              "other_component": 51}
 JOIN_STRATEGY = "scale_completion"  # Yayımlanan en iyi bağlama (insan doğrulamalı 31 görüntüde F1 0,88).
 # Kesişimler (crossover) bağlamaya eleman olarak verilsin mi? Neden ayar: hazır kod kesişimi junction gibi bir uç
-# noktası sayabiliyor; bu, kesişen iki teli yanlışlıkla birleştirebilir. Doğrulamada iki seçenek ölçülür.
-USE_CROSSOVER = os.environ.get("WIRES_CROSSOVER", "1") == "1"
-# Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun kendi Sauvola eşiklemesi) ya da "ikili" (Aşama 3 çıktımız).
-WIRE_INPUT = os.environ.get("WIRES_INPUT", "gri")
+# noktası sayabiliyor; bu, kesişen iki teli yanlışlıkla birleştirebilir. Doğrulamada kapalı biraz daha iyi (F1 0,711 / 0,703).
+USE_CROSSOVER = os.environ.get("WIRES_CROSSOVER", "0") == "1"
+# Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
+# çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
+WIRE_INPUT = os.environ.get("WIRES_INPUT", "ikili_temiz")
 NET_COLORS = 24       # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
 # Yazılar bağlamaya eleman olarak verilmez; mürekkepleri silinir. Neden: yazı elektriksel değil, ama eleman sayılırsa tel
 # uçlarını kendine çekip gerçek bağlantıyı koparabiliyor (C276 denemesinde görüldü).
