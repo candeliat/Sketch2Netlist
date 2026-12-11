@@ -1,28 +1,30 @@
 // Ana ekran: fotoğraf çek/seç → dizüstündeki sunucuya gönder → bulunan elemanları göster.
-// Yeni aşamalar bittikçe (bağlantı çıkarımı, OCR, netlist) bu ekrana sekme eklenecek.
+// Sekmeler: Elemanlar (Aşama 4, tespit) ve Değerler (Aşama 5, OCR). Yeni aşamalar bittikçe sekme eklenecek.
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput,
   useWindowDimensions, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import * as ImagePicker from 'expo-image-picker';
-import { checkHealth, detectImage, DetectResponse } from './src/api';
+import { PhotoInput } from './src/PhotoInput';
+import { checkHealth, detectImage, DetectResponse, readValues, ValuesResponse } from './src/api';
 import { loadServerUrl, saveServerUrl } from './src/settings';
 
-// Kamera/galeri sıkıştırma kalitesi. Neden 0.8: küçük junction/crossover noktaları korunuyor,
-// dosya boyutu ise Wi-Fi'da hızlı gidecek kadar küçülüyor.
-const PICK_QUALITY = 0.8;
 // Ekran kenar boşluğu (px).
 const PADDING = 16;
 
 type Status = { kind: 'idle' | 'ok' | 'error'; text: string };
+type Tab = 'elemanlar' | 'degerler';
+const TABS: { key: Tab; title: string }[] = [{ key: 'elemanlar', title: 'Elemanlar' }, { key: 'degerler', title: 'Değerler' }];
 
 export default function App() {
   const [serverUrl, setServerUrl] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'idle', text: '' });
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DetectResponse | null>(null);
+  const [values, setValues] = useState<ValuesResponse | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('elemanlar');
   const { width } = useWindowDimensions();
 
   useEffect(() => { loadServerUrl().then(setServerUrl); }, []);
@@ -40,27 +42,32 @@ export default function App() {
     }
   }
 
-  async function pick(source: 'camera' | 'library') {
-    if (source === 'camera') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) return setStatus({ kind: 'error', text: 'Kamera izni verilmedi.' });
-    }
-    const options = { mediaTypes: ['images'] as ImagePicker.MediaType[], quality: PICK_QUALITY };
-    const picked = source === 'camera'
-      ? await ImagePicker.launchCameraAsync(options)
-      : await ImagePicker.launchImageLibraryAsync(options);
-    if (picked.canceled) return;
-    await send(picked.assets[0].uri);
-  }
-
   async function send(uri: string) {
     setBusy(true);
     setResult(null);
+    setValues(null);
+    setPhotoUri(uri);
     setStatus({ kind: 'idle', text: 'Sunucuya gönderiliyor...' });
     try {
       const r = await detectImage(saveServerUrl(serverUrl), uri);
       setResult(r);
       setStatus({ kind: 'ok', text: `${r.toplam} eleman bulundu (${r.sure_ms} ms).` });
+    } catch (e: any) {
+      setStatus({ kind: 'error', text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Neden ayrı düğme: OCR işlemcide dakikalar sürebilir; yalnız tespit isteyen kullanıcı beklemesin.
+  async function loadValues() {
+    if (!photoUri) return;
+    setBusy(true);
+    setStatus({ kind: 'idle', text: 'Yazılar okunuyor (işlemcide birkaç dakika sürebilir)...' });
+    try {
+      const v = await readValues(saveServerUrl(serverUrl), photoUri);
+      setValues(v);
+      setStatus({ kind: 'ok', text: `${v.yazi_sayisi} yazı okundu, ${v.elemanlar.length} elemana bağlandı (${v.sure_ms} ms).` });
     } catch (e: any) {
       setStatus({ kind: 'error', text: e.message });
     } finally {
@@ -82,17 +89,29 @@ export default function App() {
           <Button title="Test" onPress={testConnection} small />
         </View>
 
-        <View style={styles.row}>
-          <Button title="Fotoğraf çek" onPress={() => pick('camera')} disabled={busy} />
-          <Button title="Galeriden seç" onPress={() => pick('library')} disabled={busy} />
-        </View>
+        <PhotoInput onPhoto={send} onError={(text) => setStatus({ kind: 'error', text })} disabled={busy} />
 
         {busy && <ActivityIndicator size="large" style={styles.spacer} />}
         {status.text !== '' && (
           <Text style={[styles.status, status.kind === 'error' && styles.error]}>{status.text}</Text>
         )}
 
-        {result && <ResultView result={result} imageWidth={imageWidth} />}
+        {result && (
+          <View style={styles.row}>
+            {TABS.map((t) => (
+              <Pressable key={t.key} onPress={() => setTab(t.key)} style={[styles.tab, tab === t.key && styles.tabActive]}>
+                <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>{t.title}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {result && tab === 'elemanlar' && <ResultView result={result} imageWidth={imageWidth} />}
+        {result && tab === 'degerler' && !values && (
+          <View style={styles.row}>
+            <Button title="Değerleri oku" onPress={loadValues} disabled={busy} />
+          </View>
+        )}
+        {values && tab === 'degerler' && <ValuesView values={values} imageWidth={imageWidth} />}
       </ScrollView>
     </View>
   );
@@ -116,6 +135,33 @@ function ResultView({ result, imageWidth }: { result: DetectResponse; imageWidth
   );
 }
 
+/** Okunan ad ve değerler; parantez içinde OCR'ın ham okuması (düzeltme kuralları yanılabilir). */
+function ValuesView({ values, imageWidth }: { values: ValuesResponse; imageWidth: number }) {
+  const [w, h] = values.boyut;
+  return (
+    <View>
+      <Image source={{ uri: `data:image/jpeg;base64,${values.gorsel_jpeg_base64}` }}
+        style={{ width: imageWidth, height: (imageWidth * h) / w }} resizeMode="contain" />
+      <Text style={styles.subtitle}>Elemanlar ve değerleri</Text>
+      {values.elemanlar.map((row) => (
+        <View key={row.no} style={styles.countRow}>
+          <Text style={styles.valueName}>{row.no}. {row.ad ?? row.sinif}</Text>
+          <View style={styles.valueRight}>
+            <Text style={styles.count}>{row.deger ?? '—'}</Text>
+            <Text style={styles.raw}>({row.yazilar.map((t) => t.metin).join(', ')})</Text>
+          </View>
+        </View>
+      ))}
+      {values.bos_eleman > 0 && (
+        <Text style={styles.label}>Yazısı bulunamayan eleman: {values.bos_eleman}</Text>
+      )}
+      {values.baglanmayan.length > 0 && (
+        <Text style={styles.label}>Bağlanmayan yazılar: {values.baglanmayan.join(', ')}</Text>
+      )}
+    </View>
+  );
+}
+
 function Button(props: { title: string; onPress: () => void; disabled?: boolean; small?: boolean }) {
   return (
     <Pressable onPress={props.onPress} disabled={props.disabled}
@@ -134,7 +180,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   input: { flex: 1, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, paddingHorizontal: 10, height: 44 },
   button: { flex: 1, backgroundColor: '#1f6feb', borderRadius: 8, height: 44, justifyContent: 'center' },
-  buttonSmall: { flex: 0, paddingHorizontal: 16 },
+  buttonSmall: { flex: 0, minWidth: 72, paddingHorizontal: 16 },  // minWidth: web'de düğme ezilmesin
   buttonDisabled: { opacity: 0.5 },
   buttonText: { color: '#fff', textAlign: 'center', fontWeight: '600' },
   status: { color: '#1a7f37' },
@@ -143,4 +189,11 @@ const styles = StyleSheet.create({
   countRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4,
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#ddd' },
   count: { fontWeight: '600' },
+  tab: { flex: 1, paddingVertical: 10, borderBottomWidth: 2, borderColor: '#ddd' },
+  tabActive: { borderColor: '#1f6feb' },
+  tabText: { textAlign: 'center', color: '#555' },
+  tabTextActive: { color: '#1f6feb', fontWeight: '600' },
+  valueName: { flex: 1 },
+  valueRight: { alignItems: 'flex-end' },
+  raw: { color: '#888', fontSize: 12 },
 });

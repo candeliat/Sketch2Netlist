@@ -62,6 +62,8 @@ REF_CLASSES = {"R": {"resistor"}, "P": {"resistor"}, "RV": {"resistor"}, "VR": {
 REF_FIXES = [(re.compile(r"^(R|C|L|D|Q|T|U|S|IC|SW)[Il|i]$"), r"\g<1>1"), (re.compile(r"^([CD])[Ss]$"), r"\g<1>5"),
              (re.compile(r"^[1l][Cc](\d+)$"), r"IC\1")]
 REF_RE = re.compile(r"^(?P<letters>[A-Za-z]{1,3})_?(?P<number>\d{1,3})$")
+# Değer ya da ad taşımayan sınıflar; yazılar bunlara bağlanmaz.
+NOT_COMPONENTS = {"text", "junction", "crossover", "terminal"}
 # Yazı elemandan en fazla bu kadar uzakta olabilir (elemanın uzun kenarının katı). Neden: uzak yazı başka bir şeye aittir.
 MAX_MATCH_DISTANCE = 1.5
 
@@ -240,3 +242,44 @@ def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTAN
             used_slots.add((j, kind))
             matches.append({"yazi": i, "eleman": j, "tur": kind, "uzaklik": round(distance, 1)})
     return matches
+
+
+def format_value(value, class_name):
+    """Değeri okunur yazar: 4700 ve resistor → "4.7 kΩ". Girdi: parse_value çıktısı, eleman sınıfı (yazılmamış birim için)."""
+    number, unit = value["value"], value["unit"] or CLASS_UNIT.get(class_name, "")
+    for prefix in ("G", "M", "k", "", "m", "µ", "n", "p"):
+        # 0.9999: kayan nokta yüzünden 1e-06'nın biraz altında kalan 1 µ, "1000 n" yazılmasın.
+        if abs(number) >= PREFIXES[prefix] * 0.9999:
+            return f"{number / PREFIXES[prefix]:.4g} {prefix}{unit}"
+    return f"{number:.4g} {unit}"
+
+
+def read_texts(model, image_bgr, detections):
+    """Tespitlerdeki text kutularını PaddleOCR ile okur. Çıktı: [{"kutu", "metin", "guven"}]."""
+    boxes = [d["kutu"] for d in detections if d["sinif"] == "text"]
+    views = [rotations(crop_text(image_bgr, box)) for box in boxes]
+    flat = iter(read_paddle(model, [crop for view in views for crop in view.values()]))
+    texts = []
+    for box, view in zip(boxes, views):
+        text, confidence = pick_rotation({angle: next(flat) for angle in view})
+        texts.append({"kutu": box, "metin": text, "guven": round(confidence, 3)})
+    return texts
+
+
+def assign_values(texts, detections):
+    """Okunan yazıları elemanlara bağlar.
+
+    Çıktı: (elemanlar, bağlanmayan metinler). Eleman: {"no", "sinif", "kutu", "ad", "deger", "yazilar"}. "yazilar" ham okumaları ve
+    kutularını tutar. Neden: düzeltme kuralları yanılabilir; kullanıcı OCR'ın gerçekte ne okuduğunu da görebilmeli.
+    """
+    components = [d for d in detections if d["sinif"] not in NOT_COMPONENTS]
+    rows, matches = {}, match_texts(texts, components)
+    for match in matches:
+        comp, text = components[match["eleman"]], texts[match["yazi"]]
+        row = rows.setdefault(match["eleman"], {"sinif": comp["sinif"], "kutu": comp["kutu"], "ad": None, "deger": None, "yazilar": []})
+        row[match["tur"]] = parse_reference(text["metin"])["ad"] if match["tur"] == "ad" else \
+            format_value(parse_value(text["metin"]), comp["sinif"])
+        row["yazilar"].append(text)
+    ordered = sorted(rows.values(), key=lambda r: (r["sinif"], r["ad"] or "~"))  # "~": adsızlar sınıfın sonuna gelsin
+    used = {m["yazi"] for m in matches}
+    return [{"no": i, **row} for i, row in enumerate(ordered, 1)], [t["metin"] for i, t in enumerate(texts) if i not in used and t["metin"]]

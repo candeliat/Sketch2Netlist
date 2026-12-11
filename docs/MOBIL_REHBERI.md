@@ -6,7 +6,8 @@ sunucu YOLO modeliyle elemanları bulur → kutulu görsel ve sınıf sayıları
 | Parça | Dosya |
 |---|---|
 | Tespit fonksiyonları | `src/detection.py` |
-| Sunucu | `server/api.py` (`/saglik`, `/tespit`) |
+| Değer okuma (OCR) | `src/ocr.py` |
+| Sunucu | `server/api.py` (`/saglik`, `/tespit`, `/degerler`) |
 | Telefon uygulaması | `mobile/App.tsx`, `mobile/src/api.ts`, `mobile/src/settings.ts` (Expo SDK 58) |
 
 ## Bir kerelik hazırlık
@@ -30,7 +31,20 @@ sunucu YOLO modeliyle elemanları bulur → kutulu görsel ve sınıf sayıları
    ```
    Çıkan QR kodu telefonda Expo Go ile (iPhone'da kamera ile) okutun.
 5. Uygulamada sunucu adresine `http://<IP>:8000` yazıp **Test**'e basın. "Bağlandı, model hazır" görmelisiniz.
-6. **Fotoğraf çek** veya **Galeriden seç** → birkaç saniye sonra kutulu sonuç ve eleman sayıları gelir.
+6. **Fotoğraf çek** veya **Galeriden seç** → birkaç saniye sonra kutulu sonuç ve eleman sayıları gelir (**Elemanlar** sekmesi).
+7. **Değerler** sekmesinde **Değerleri oku**'ya basın: yazılar okunur ve elemanlara bağlanır. Her satırda düzeltilmiş değer ve
+   parantez içinde OCR'ın ham okuması görünür. İşlemcide yazı başına ~0,5 sn sürer; ilk istekte OCR modeli de yüklenir.
+
+## Web'de çalıştırma (telefonsuz deneme)
+Aynı uygulama tarayıcıda da açılır; sunucu aynı bilgisayardaysa adres `http://localhost:8000` olarak hazır gelir.
+```powershell
+cd mobile
+$env:npm_config_cache="D:\Devsem_goruntu_i\.cache\npm"
+npx expo start --web --port 8082
+```
+- **Fotoğraf yükle:** dosyayı alana sürükleyip bırakın ya da tıklayıp seçin.
+- **Fotoğraf çek:** bilgisayar kamerası açılır, **Çek** ile kare alınır (tarayıcı kamera izni sorar).
+- `CI=1` ile başlatmayın: Metro dosya değişikliklerini izlemez, eski sürüm sunulur.
 
 ## Sorun giderme
 - "Bağlanılamadı / zaman aşımı": IP yanlış, iki cihaz farklı ağda veya güvenlik duvarı 8000 portunu kapatıyor.

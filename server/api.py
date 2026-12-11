@@ -12,9 +12,10 @@ from pathlib import Path
 
 import cv2
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import detection  # noqa: E402
+from src import detection, ocr  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -24,9 +25,18 @@ RESULT_JPEG_QUALITY = 85
 # Kabul edilen en büyük yükleme (bayt). Neden: yanlışlıkla dev dosya gönderilip belleğin dolmasını önlemek.
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
+# Değerler görselindeki çizim rengi (BGR) ve görselin uzun kenarına göre çizgi kalınlığı. Neden oran: fotoğraf boyutu değişken.
+MATCH_COLOR = (200, 60, 0)
+LINE_RATIO = 1 / 500
+
+# Tarayıcıdan (uygulamanın web sürümü) istek kabul edilen adresler: bu bilgisayar ve ev/okul ağları.
+# Neden: tarayıcı başka porttaki sunucuya CORS izni olmadan istek göndermez; telefon uygulaması bundan etkilenmez.
+WEB_ORIGIN_REGEX = r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?"
+
 app = FastAPI(title="Devre Şeması Dijitalleştirme API")
+app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_REGEX, allow_methods=["GET", "POST"], allow_headers=["*"])
 MODEL_PATH = Path(os.environ.get("MODEL_PATH", detection.DEFAULT_MODEL_PATH))
-_state = {"model": None}
+_state = {"model": None, "ocr": None}
 
 
 def get_model():
@@ -37,6 +47,39 @@ def get_model():
         except FileNotFoundError:
             raise HTTPException(503, f"Model henüz yok: {MODEL_PATH.name} Kaggle'dan indirilip models/ altına konmalı.")
     return _state["model"]
+
+
+def get_ocr():
+    """OCR modelini ilk istekte bir kez yükler. YOLO'dan SONRA çağrılmalı: Windows'ta paddle, PyTorch'tan önce yüklenirse DLL hatası verir."""
+    if _state["ocr"] is None:
+        _state["ocr"] = ocr.load_paddle()
+    return _state["ocr"]
+
+
+async def read_image(file):
+    """Yüklenen dosyayı BGR görüntüye çevirir; çok büyükse 413, okunamıyorsa 400 döner."""
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Dosya çok büyük.")
+    try:
+        return detection.read_upload_image(data)
+    except Exception:
+        raise HTTPException(400, "Görüntü okunamadı.")
+
+
+def draw_values(image_bgr, rows):
+    """Elemanları numaralarıyla, bağlanan yazılara giden çizgilerle çizer. Neden numara: OpenCV yazı tipinde Ω ve µ yok."""
+    canvas, side = image_bgr.copy(), max(image_bgr.shape[:2])
+    thick = max(2, round(side * LINE_RATIO))
+    for row in rows:
+        x1, y1, x2, y2 = map(int, row["kutu"])
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), MATCH_COLOR, thick)
+        for text in row["yazilar"]:
+            a1, b1, a2, b2 = map(int, text["kutu"])
+            cv2.rectangle(canvas, (a1, b1), (a2, b2), MATCH_COLOR, max(1, thick // 2))
+            cv2.line(canvas, ((x1 + x2) // 2, (y1 + y2) // 2), ((a1 + a2) // 2, (b1 + b2) // 2), MATCH_COLOR, max(1, thick // 2))
+        cv2.putText(canvas, str(row["no"]), (x1, y1 - thick), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5, (0, 0, 255), thick)
+    return canvas
 
 
 def encode_result_image(image_bgr):
@@ -58,15 +101,27 @@ def health():
 async def detect_endpoint(file: UploadFile = File(...)):
     """Fotoğrafı alır, elemanları tespit eder; tespitleri, sınıf sayılarını ve kutulu görseli döndürür."""
     model = get_model()
-    data = await file.read()
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Dosya çok büyük.")
-    try:
-        image = detection.read_upload_image(data)
-    except Exception:
-        raise HTTPException(400, "Görüntü okunamadı.")
+    image = await read_image(file)
     start = time.perf_counter()
     detections, plotted = detection.detect(model, image)
     return {"tespitler": detections, "sinif_sayilari": detection.count_by_class(detections),
             "toplam": len(detections), "sure_ms": round((time.perf_counter() - start) * 1000),
             "boyut": [image.shape[1], image.shape[0]], "gorsel_jpeg_base64": encode_result_image(plotted)}
+
+
+@app.post("/degerler")
+async def values_endpoint(file: UploadFile = File(...)):
+    """Yazıları okuyup elemanlara bağlar; ad ve değerleri, bağlanmayan yazıları ve çizilmiş görseli döndürür.
+
+    Neden /tespit'ten ayrı: OCR işlemcide yavaş; tespit sonucu onu beklemesin.
+    """
+    model = get_model()
+    image = await read_image(file)
+    start = time.perf_counter()
+    detections, _ = detection.detect(model, image)
+    texts = ocr.read_texts(get_ocr(), image, detections)
+    rows, unmatched = ocr.assign_values(texts, detections)
+    n_components = sum(d["sinif"] not in ocr.NOT_COMPONENTS for d in detections)
+    return {"elemanlar": rows, "baglanmayan": unmatched, "yazi_sayisi": len(texts), "bos_eleman": n_components - len(rows),
+            "sure_ms": round((time.perf_counter() - start) * 1000), "boyut": [image.shape[1], image.shape[0]],
+            "gorsel_jpeg_base64": encode_result_image(draw_values(image, rows))}
