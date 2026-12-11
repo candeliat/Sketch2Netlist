@@ -15,6 +15,7 @@
 numpy==2.3.5
 opencv-contrib-python==4.10.0.84
 scikit-image==0.26.0
+scikit-learn==1.10.0   # Aşama 6: hazır tel bağlama kodu (uç noktası kümeleme, DBSCAN)
 scipy==1.18.1          # Aşama 5: yazı-eleman bağlamada Macar algoritması (linear_sum_assignment)
 matplotlib==3.11.2
 pandas==3.1.2

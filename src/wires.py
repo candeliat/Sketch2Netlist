@@ -35,6 +35,10 @@ USE_CROSSOVER = os.environ.get("WIRES_CROSSOVER", "1") == "1"
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun kendi Sauvola eşiklemesi) ya da "ikili" (Aşama 3 çıktımız).
 WIRE_INPUT = os.environ.get("WIRES_INPUT", "gri")
 NET_COLORS = 24       # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
+# Yazılar bağlamaya eleman olarak verilmez; mürekkepleri silinir. Neden: yazı elektriksel değil, ama eleman sayılırsa tel
+# uçlarını kendine çekip gerçek bağlantıyı koparabiliyor (C276 denemesinde görüldü).
+NON_CONDUCTIVE = {"text"}
+TEXT_ERASE_PAD = 0.1  # Yazı kutusu silinirken her yana kutu boyunun bu oranı kadar pay (mürekkep kutudan taşabiliyor).
 DRAW_THICKNESS = 3    # Görseldeki çizgi kalınlığı (piksel, 1000 px'lik görüntü için; boyutla ölçeklenir).
 
 
@@ -46,7 +50,7 @@ def to_components(detections, use_crossover=USE_CROSSOVER):
     """
     components, origin = [], []
     for index, det in enumerate(detections):
-        if det["sinif"] == "crossover" and not use_crossover:
+        if det["sinif"] in NON_CONDUCTIVE or (det["sinif"] == "crossover" and not use_crossover):
             continue
         x1, y1, x2, y2 = (int(round(v)) for v in det["kutu"])
         components.append((CLASS_IDS.get(det["sinif"], CLASS_IDS["other_component"]),
@@ -67,6 +71,22 @@ def wire_input(image_bgr, source=WIRE_INPUT):
     return np.where(preprocessing.binarize(gray) > 0, 0, 255).astype(np.uint8)
 
 
+def erase_texts(gray, detections, pad=TEXT_ERASE_PAD):
+    """Yazı kutularını kutu çevresinin ortanca gri değeriyle boyar (kâğıt rengi). Çıktı: yeni gri görüntü."""
+    out = gray.copy()
+    h, w = gray.shape
+    for det in detections:
+        if det["sinif"] not in NON_CONDUCTIVE:
+            continue
+        x1, y1, x2, y2 = det["kutu"]
+        dx, dy = (x2 - x1) * pad, (y2 - y1) * pad
+        a, b = max(0, int(x1 - dx)), max(0, int(y1 - dy))
+        c, d = min(w, int(x2 + dx) + 1), min(h, int(y2 + dy) + 1)
+        if c > a and d > b:
+            out[b:d, a:c] = int(np.median(gray[max(0, b - 5):d + 5, max(0, a - 5):c + 5]))
+    return out
+
+
 def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
@@ -76,7 +96,7 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
     from wire_detection.benchmark.join_eval_134 import detect_wires
     from wire_detection.core.join_strategies import make_pins, make_pins_junction_aware, run_strategy
     components, origin = to_components(detections, use_crossover)
-    gray = wire_input(image_bgr, source)
+    gray = erase_texts(wire_input(image_bgr, source), detections)
     wires = detect_wires(gray, components)
     pins, netlist = run_strategy(JOIN_STRATEGY, wires, components, std_pins=make_pins(wires, components),
                                  junc_pins=make_pins_junction_aware(wires, components))
@@ -114,7 +134,7 @@ def draw_nets(image_bgr, detections, result):
         cv2.line(canvas, tuple(map(int, p1)), tuple(map(int, p2)), color, thickness)
     for end in result["uclar"]:
         color = net_color(end["dugum"]) if end["dugum"] is not None else (0, 0, 255)
-        cv2.circle(canvas, (end["x"], end["y"]), thickness * 3, color, -1)
+        cv2.circle(canvas, (end["x"], end["y"]), thickness * 2, color, -1)
     return canvas
 
 

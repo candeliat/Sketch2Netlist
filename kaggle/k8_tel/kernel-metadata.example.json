@@ -1,0 +1,17 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-8-tel",
+  "title": "kaggle-8-tel",
+  "code_file": "../../notebooks/kaggle_8_tel.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280"
+  ],
+  "model_sources": []
+}
