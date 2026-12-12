@@ -204,11 +204,15 @@ def save_arrays(arrays, path):
 
 
 def load_arrays(path):
-    """save_arrays'in tersi. Çıktı: {(satır, açı): (ids, probs)}."""
-    data = np.load(path)
-    ends = np.cumsum(data["lengths"])
-    return {tuple(k): (data["ids"][e - n:e], data["probs"][e - n:e])
-            for k, n, e in zip(data["keys"].tolist(), data["lengths"], ends)}
+    """save_arrays'in tersi. Çıktı: {(satır, açı): (ids, probs)}.
+
+    Diziler dosyadan bir kez okunur. Neden: npz'de data["probs"] her erişimde bütün diziyi yeniden açıyor; ilk sürüm bunu
+    okuma başına yapıyordu (18 bin okumada bellek hatası, 12.12.2026).
+    """
+    with np.load(path) as data:
+        keys, lengths, ids, probs = data["keys"].tolist(), data["lengths"], data["ids"], data["probs"]
+    ends = np.cumsum(lengths)
+    return {tuple(k): (ids[e - n:e], probs[e - n:e]) for k, n, e in zip(keys, lengths, ends)}
 
 
 def read_candidates():
@@ -284,7 +288,24 @@ def load_model_readings(folder, model, source):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     frame["okunan"] = final_text(frame)
     characters = json.loads((folder / f"karakterler_{model}.json").read_text(encoding="utf-8"))
-    return frame, load_arrays(folder / f"olasilik_{model}_{source}.npz"), characters
+    return frame, remap_keys(load_arrays(folder / f"olasilik_{model}_{source}.npz"), folder, source, len(frame)), characters
+
+
+def remap_keys(arrays, folder, source, n_rows):
+    """Olasılık anahtarlarını kutu tablosunun satır numarasından okuma CSV'sinin sırasına çevirir.
+
+    Neden: read_candidates anahtar olarak gercek_kutular/yolo_kutular tablosundaki asıl satır numarasını saklıyor; okuma CSV'si
+    ise index olmadan kaydediliyor ve 0'dan yeniden numaralanıyor. Düzeltmeden önce her okumaya başka yazının olasılıkları
+    geliyordu (12.12.2026). Sınama: eşleme sonrası CTC çözümü kayıtlı okumayla %98-99 aynı.
+    """
+    boxes = pd.read_csv(Path(folder) / ("gercek_kutular.csv" if source == "gercek" else "yolo_kutular.csv"), keep_default_na=False)
+    boxes = boxes[boxes.sinif == "text"]
+    if source == "gercek":  # truth_texts ile aynı süzgeç
+        boxes = boxes[boxes.gercek.str.strip() != ""]
+    if len(boxes) != n_rows:
+        raise ValueError(f"{source}: kutu tablosunda {len(boxes)} yazı, okuma tablosunda {n_rows} satır; eşleme yapılamaz.")
+    position = {original: p for p, original in enumerate(boxes.index)}
+    return {(position[i], angle): value for (i, angle), value in arrays.items()}
 
 
 def tune_context(folder):

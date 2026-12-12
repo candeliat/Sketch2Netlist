@@ -45,3 +45,8 @@ outputs/**/*.json
 outputs/eslestirme*/*.jpg
 outputs/kaggle5_ocr/asama5/okuma_*.csv
 outputs/kaggle5_ocr/asama5/*_kutular.csv
+
+# Aşama 5c (Kaggle 7): yalnız özet tablolar repoda; ham okumalar, kutu tabloları ve olasılık dosyaları dışarıda.
+outputs/**/*.npz
+outputs/kaggle7_ocr_aday/asama5c/okuma_*.csv
+outputs/kaggle7_ocr_aday/asama5c/*_kutular.csv

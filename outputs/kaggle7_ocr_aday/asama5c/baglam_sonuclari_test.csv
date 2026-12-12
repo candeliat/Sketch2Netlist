@@ -1,0 +1,9 @@
+﻿model,baglam_payi,olcum,n,cer,tam_eslesme,deger_n,deger_dogru,deger_yanlis,deger_cevrilemedi
+resmi,0.0,test_gercek_kutu,8796,0.1948,0.593,2117,0.5957,0.1266,0.2778
+resmi,0.0,test_yolo_kutu,8796,0.2366,0.565,2117,0.581,0.119,0.3
+resmi,3.0,test_gercek_kutu,8796,0.1825,0.6203,2117,0.6774,0.1512,0.1715
+resmi,3.0,test_yolo_kutu,8796,0.2263,0.5877,2117,0.6523,0.136,0.2116
+ince_ayar,0.0,test_gercek_kutu,8796,0.1036,0.7915,2117,0.8559,0.1011,0.043
+ince_ayar,0.0,test_yolo_kutu,8796,0.1498,0.7441,2117,0.8196,0.0987,0.0817
+ince_ayar,3.0,test_gercek_kutu,8796,0.1034,0.7891,2117,0.8739,0.1049,0.0213
+ince_ayar,3.0,test_yolo_kutu,8796,0.1505,0.7418,2117,0.8342,0.1016,0.0642
