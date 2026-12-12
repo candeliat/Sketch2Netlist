@@ -33,3 +33,15 @@ outputs/hata_analizi/
 
 # Web denemesi için kopyalanan veri seti görüntüsü
 outputs/web_deneme/
+
+# Aşama 5-6 çıktıları: yalnız özet CSV'ler repoda. Deneme/eski turlar, görseller, ham okuma ve kutu tabloları,
+# JSON'lar ve Kaggle çalışma klasöründen gelen kod kopyaları dışarıda (kod zaten src/ ve third_party/ altında).
+outputs/kaggle6_deneme/
+outputs/kaggle8_deneme/
+outputs/kaggle8_tel/
+outputs/kaggle8_tel_v2/src/
+outputs/kaggle8_tel_v2/third_party/
+outputs/**/*.json
+outputs/eslestirme*/*.jpg
+outputs/kaggle5_ocr/asama5/okuma_*.csv
+outputs/kaggle5_ocr/asama5/*_kutular.csv

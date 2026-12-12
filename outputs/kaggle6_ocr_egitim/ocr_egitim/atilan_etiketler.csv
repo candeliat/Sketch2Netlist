@@ -1,0 +1,198 @@
+split,drafter,goruntu,x1,y1,x2,y2,gercek,rotation,neden
+train,0,d0_C4_D22_P1,109.0,118.0,407.0,157.0,Temperaturüberwachung FC 8,0.0,uzun
+train,0,d0_C4_D21_P1,116.0,123.0,449.0,154.0,Temperaturüberwachung FC 8,0.0,uzun
+train,0,d0_C4_D87_P1,138.0,140.0,460.0,173.0,Temperaturüberwachung FC 8,0.0,uzun
+train,0,d0_C5_D104_P1,75.0,217.0,320.0,249.0,NW1: Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D104_P1,83.0,149.0,390.0,188.0,Betriebsartenbaustein FC 99,0.0,uzun
+train,0,d0_C5_D104_P1,88.0,703.0,401.0,730.0,NW2: Freigabe Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D89_P1,50.0,195.0,317.0,223.0,NW1: Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D89_P1,49.0,126.0,386.0,157.0,Betriebsartenbaustein FC 99,0.0,uzun
+train,0,d0_C5_D89_P1,66.0,704.0,417.0,729.0,NW2: Freigabe Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D235_P1,53.0,201.0,296.0,230.0,NW1: Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D235_P1,56.0,136.0,363.0,167.0,Betriebsartenbaustein FC 99,0.0,uzun
+train,0,d0_C5_D235_P1,62.0,694.0,380.0,722.0,NW2: Freigabe Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D50_P1,61.0,694.0,376.0,721.0,NW2: Freigabe Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D50_P1,59.0,200.0,297.0,227.0,NW1: Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D50_P1,65.0,131.0,368.0,161.0,Betriebsartenbaustein FC 99,0.0,uzun
+train,0,d0_C4_D56_P1,120.0,121.0,450.0,156.0,Temperaturüberwachung FC 8,0.0,uzun
+train,0,d0_C4_D11_P1,138.0,125.0,508.0,161.0,Temperaturüberwachung FC 8,0.0,uzun
+train,0,d0_C5_D119_P1,58.0,187.0,307.0,215.0,NW1: Betriebsart Automatik,0.0,uzun
+train,0,d0_C5_D119_P1,59.0,120.0,375.0,150.0,Betriebsartenbaustein FC 99,0.0,uzun
+train,0,d0_C5_D119_P1,57.0,684.0,391.0,712.0,NW2: Freigabe Betriebsart Automatik,0.0,uzun
+val,9,d9_C99_D2_P1,222.0,524.0,863.0,577.0,Electric Circuit of a Radio Transmitter,0.0,uzun
+val,9,d9_C102_D2_P3,336.0,489.0,1006.0,589.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C98_D2_P4,179.0,473.0,771.0,537.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C104_D2_P4,239.0,392.0,916.0,514.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C107_D1_P2,286.0,536.0,934.0,663.0,Main Supply failure Back up Light,0.0,uzun
+val,9,d9_C97_D2_P2,327.0,453.0,994.0,558.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C104_D1_P4,372.0,701.0,987.0,790.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C99_D1_P3,320.0,551.0,757.0,610.0,Radio Transmitter Circuilt,0.0,uzun
+val,9,d9_C99_D2_P3,243.0,489.0,800.0,566.0,Electric Circuit of a Radio Transmitter,0.0,uzun
+val,9,d9_C104_D2_P3,322.0,586.0,933.0,694.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C104_D1_P2,292.0,579.0,863.0,673.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C104_D2_P1,270.0,544.0,922.0,617.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C97_D2_P3,370.0,515.0,913.0,576.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C98_D2_P1,243.0,569.0,821.0,627.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C102_D2_P4,275.0,243.0,1109.0,347.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C107_D2_P4,267.0,578.0,921.0,651.0,Main Supply failure Back up light,0.0,uzun
+val,9,d9_C107_D2_P2,347.0,369.0,1030.0,439.0,Main Supply failure Back up light,0.0,uzun
+val,9,d9_C98_D1_P3,402.0,697.0,870.0,763.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C104_D2_P2,236.0,595.0,868.0,698.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C102_D1_P4,240.0,130.0,1044.0,268.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C107_D2_P1,264.0,508.0,953.0,580.0,Main Supply failure Back up light,0.0,uzun
+val,9,d9_C98_D2_P3,336.0,543.0,842.0,592.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C102_D1_P1,356.0,450.0,881.0,516.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C97_D2_P1,321.0,554.0,853.0,614.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C107_D2_P3,282.0,514.0,904.0,579.0,Main Supply failure Back up light,0.0,uzun
+val,9,d9_C102_D2_P2,288.0,492.0,964.0,552.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C98_D1_P2,381.0,660.0,832.0,715.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C99_D1_P1,265.0,586.0,735.0,640.0,Radio Transmitter Circuilt,0.0,uzun
+val,9,d9_C104_D1_P1,340.0,559.0,1016.0,635.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C97_D1_P1,422.0,571.0,973.0,639.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C102_D1_P2,173.0,276.0,994.0,386.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C97_D1_P4,454.0,291.0,1134.0,389.0,Multiutility flash light Circu,0.0,uzun
+val,9,d9_C99_D1_P4,313.0,637.0,806.0,691.0,Radio Transmitter Circuilt,0.0,uzun
+val,9,d9_C98_D1_P1,405.0,640.0,968.0,705.0,A mosfet Amplifier Circuilt,0.0,uzun
+val,9,d9_C98_D1_P4,364.0,643.0,925.0,708.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C102_D2_P1,365.0,561.0,930.0,620.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C107_D1_P3,276.0,420.0,978.0,535.0,Main Supply failure Back up Light,0.0,uzun
+val,9,d9_C107_D1_P4,196.0,434.0,842.0,560.0,Main Supply failure Back up Light,0.0,uzun
+val,9,d9_C97_D2_P4,172.0,412.0,969.0,488.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C97_D1_P2,466.0,416.0,1134.0,505.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C102_D1_P3,232.0,250.0,995.0,358.0,Triple Mode Tone Generator,0.0,uzun
+val,9,d9_C97_D1_P3,471.0,333.0,1110.0,407.0,Multiutility flash light Circuit,0.0,uzun
+val,9,d9_C98_D2_P2,285.0,713.0,825.0,767.0,A mosfet Amplifier Circuit,0.0,uzun
+val,9,d9_C107_D1_P1,251.0,461.0,976.0,528.0,Main Supply failure Back up Light,0.0,uzun
+val,9,d9_C99_D2_P2,258.0,576.0,877.0,633.0,Electric Circuit of a Radio Transmitter,0.0,uzun
+val,9,d9_C104_D1_P3,267.0,599.0,1022.0,683.0,Transformer Coupling of Amplifiers,0.0,uzun
+val,9,d9_C99_D1_P2,283.0,584.0,757.0,652.0,Radio Transmitter Circuilt,0.0,uzun
+val,9,d9_C99_D2_P4,194.0,478.0,941.0,550.0,Electric Circuit of a Radio Transmitter,0.0,uzun
+val,11,d11_C123_D1_P2,222.0,206.0,698.0,278.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D1_P1,141.0,215.0,759.0,266.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D1_P3,189.0,215.0,653.0,278.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D2_P2,236.0,185.0,770.0,232.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D1_P4,219.0,169.0,788.0,225.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D2_P3,165.0,138.0,716.0,207.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D2_P4,155.0,211.0,772.0,254.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+val,11,d11_C123_D2_P1,182.0,176.0,718.0,222.0,COIN-CELL-RETAINER-SMD-12MM-B,0.0,uzun
+train,15,d15_C169_D2_P1,814.0,896.0,1151.0,952.0,9V to 1ov power transformer (see text,0.0,uzun
+train,15,d15_C180_D2_P4,94.0,752.0,345.0,796.0,this sets the voltage divisor,0.0,uzun
+train,15,d15_C169_D2_P4,803.0,926.0,1144.0,974.0,power transformer (see text),0.0,uzun
+train,15,d15_C169_D2_P3,949.0,851.0,1304.0,909.0,power transformer (see text),0.0,uzun
+train,15,d15_C169_D2_P2,786.0,914.0,1122.0,966.0,power tranformer (see text),0.0,uzun
+train,15,d15_C180_D2_P2,785.0,862.0,1006.0,893.0,adjus it to about 19000ohm,0.0,uzun
+train,15,d15_C180_D2_P2,115.0,562.0,430.0,597.0,Adjust it to about 10450 ohm,0.0,uzun
+train,15,d15_C180_D2_P2,113.0,584.0,426.0,634.0,this sets the voltage divisor,0.0,uzun
+train,15,d15_C180_D2_P1,652.0,1037.0,851.0,1074.0,adjust it to about 19000ohm,0.0,uzun
+train,15,d15_C180_D2_P1,134.0,790.0,387.0,825.0,this sets the voltage divisor,0.0,uzun
+train,15,d15_C180_D1_P4,618.0,951.0,874.0,1000.0,adjust it ti about 19000ohm,0.0,uzun
+train,15,d15_C180_D2_P3,644.0,1027.0,842.0,1060.0,adjust it to about 19000ohm,0.0,uzun
+train,15,d15_C180_D2_P3,122.0,777.0,373.0,815.0,this sets the voltage divisor,0.0,uzun
+train,17,d17_C196_D2_P4,932.0,2314.0,3539.0,2616.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D2_P4,1117.0,752.0,2943.0,1001.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D2_P4,916.0,2483.0,3548.0,2798.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C202_D1_P2,519.0,1861.0,3626.0,2050.0,"CAPACITOR (C1, C2) VJ2220Y103KXUSTX2 RESISTOR (R2, R6) CRCW251239ROJNEG",0.0,uzun
+train,17,d17_C196_D1_P2,482.0,2214.0,3774.0,2502.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C196_D1_P2,692.0,2023.0,3716.0,2256.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D1_P2,719.0,286.0,2869.0,459.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D1_P4,717.0,1820.0,3071.0,2543.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C196_D1_P4,1326.0,874.0,2549.0,1297.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D1_P4,934.0,1755.0,3055.0,2393.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D2_P2,993.0,2140.0,3308.0,2314.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C196_D2_P2,1002.0,1976.0,3345.0,2165.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D2_P2,1175.0,405.0,3067.0,581.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C202_D1_P1,491.0,1781.0,3755.0,1981.0,"CAPACITOR (C1, C2) VJ2220Y103KXUSTX2 RESISTOR (R2, R6) CRCW251239ROJNEG",0.0,uzun
+train,17,d17_C196_D1_P3,794.0,1811.0,3608.0,2010.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D1_P3,532.0,1982.0,3656.0,2202.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C196_D1_P3,986.0,477.0,2675.0,688.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D1_P1,789.0,74.0,2804.0,432.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D1_P1,492.0,1730.0,3552.0,2198.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D1_P1,264.0,1906.0,3599.0,2411.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C202_D1_P3,561.0,1794.0,3912.0,1970.0,"CAPACITOR (C1, C2) VJ2220Y103KXUSTX2 RESISTOR (R2, R6) CRCW251239ROJNEG",0.0,uzun
+train,17,d17_C196_D2_P3,1189.0,274.0,2740.0,620.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D2_P3,1225.0,1671.0,3363.0,2108.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C196_D2_P3,1215.0,1543.0,3377.0,1971.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D2_P1,1496.0,542.0,3332.0,681.0,zener diodes protect amp in case of short,0.0,uzun
+train,17,d17_C196_D2_P1,1365.0,2036.0,3589.0,2227.0,"The12 volt supply is a ""floating"" molded power adapter",0.0,uzun
+train,17,d17_C196_D2_P1,1362.0,2207.0,3573.0,2334.0,and should not be connected to another circuit or ground,0.0,uzun
+train,17,d17_C202_D1_P4,593.0,2072.0,3851.0,2223.0,"CAPACITOR (C1, C2) VJ2220Y103KXUSTX2 RESISTOR (R2, R6) CRCW251239ROJNEG",0.0,uzun
+train,18,d18_C215_D2_P3,45.0,355.0,270.0,394.0,HEADIS-NOSS HEAD-IS-NOSS-1,0.0,uzun
+train,18,d18_C215_D2_P1,54.0,352.0,273.0,394.0,HEADIS-NOSS HEAD-IS-NOSS-1,0.0,uzun
+train,19,d19_C224_D1_P3,581.0,106.0,665.0,1055.0,Volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C227_D1_P4,756.0,1413.0,1463.0,1491.0,Left headphone-Input signal,0.0,uzun
+train,19,d19_C227_D1_P4,716.0,336.0,1482.0,453.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C227_D2_P4,599.0,218.0,1338.0,332.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C227_D2_P4,698.0,1151.0,1449.0,1260.0,Left headphone-Input signal,0.0,uzun
+train,19,d19_C224_D2_P1,537.0,272.0,681.0,1159.0,volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C224_D1_P2,421.0,294.0,515.0,1143.0,volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C224_D2_P3,637.0,505.0,814.0,1543.0,Volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C227_D2_P3,741.0,1323.0,1533.0,1421.0,Lineheadphone-Input signal,0.0,uzun
+train,19,d19_C227_D2_P3,671.0,306.0,1442.0,454.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C227_D1_P1,656.0,1306.0,1347.0,1414.0,left head-phone Input signal,0.0,uzun
+train,19,d19_C227_D1_P1,603.0,260.0,1335.0,354.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C224_D1_P1,380.0,189.0,439.0,924.0,volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C227_D1_P3,763.0,1236.0,1456.0,1326.0,left head-phone Input signal,0.0,uzun
+train,19,d19_C227_D1_P3,696.0,168.0,1443.0,295.0,Right head-phone Input signal,0.0,uzun
+train,19,d19_C224_D2_P4,644.0,145.0,861.0,1292.0,Volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C227_D2_P2,765.0,1340.0,1643.0,1496.0,Left headphone-Input signal,0.0,uzun
+train,19,d19_C227_D2_P2,685.0,300.0,1493.0,399.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C224_D2_P2,584.0,199.0,775.0,1204.0,volume control Resistor(1k to 15k),90.0,uzun
+train,19,d19_C227_D1_P2,801.0,1417.0,1487.0,1516.0,left head-phone Input signal,0.0,uzun
+train,19,d19_C227_D1_P2,785.0,398.0,1512.0,487.0,left head-phone Input signal,0.0,uzun
+train,19,d19_C227_D2_P1,628.0,1170.0,1388.0,1296.0,Left headphone-Input signal,0.0,uzun
+train,19,d19_C227_D2_P1,559.0,238.0,1256.0,329.0,Right headphone-Input signal,0.0,uzun
+train,19,d19_C224_D1_P4,471.0,138.0,559.0,1049.0,Volume control Resistor(1k to 15k),90.0,uzun
+train,21,d21_C252_D2_P3,243.0,134.0,4496.0,391.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D1_P4,292.0,100.0,4500.0,374.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D1_P1,402.0,260.0,3993.0,471.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D2_P4,361.0,176.0,4493.0,503.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D2_P2,485.0,252.0,4329.0,467.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D1_P3,403.0,69.0,4293.0,517.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D2_P1,229.0,43.0,3920.0,263.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,21,d21_C252_D1_P2,585.0,313.0,4447.0,584.0,Latching Push Button High Side Toggle Switch Used in the Mosaic Handheld,0.0,uzun
+train,22,d22_C257_D1_P4,600.0,2577.0,1545.0,2710.0,= LINEAR INTEGRATED SYSTEMS,0.0,uzun
+train,22,d22_C257_D1_P4,2165.0,2317.0,3199.0,2485.0,Noise = 40nVp-p 0.1Hz to 10Hz,0.0,uzun
+val,23,d23_C272_D2_P2,189.0,546.0,1922.0,786.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D2_P4,227.0,586.0,2038.0,705.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D2_P1,402.0,360.0,2059.0,495.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D1_P4,155.0,518.0,1962.0,670.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D1_P2,102.0,477.0,1855.0,740.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D1_P3,130.0,365.0,1963.0,507.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D1_P1,363.0,393.0,2019.0,525.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+val,23,d23_C272_D2_P3,234.0,395.0,2078.0,526.0,>4VDC Current drain is less than 2mA at 10MHz,0.0,uzun
+train,28,d28_C326_D2_P2,1787.0,1725.0,2403.0,1823.0,für weitere Stufen verwandbar,0.0,uzun
+train,28,d28_C326_D2_P4,1615.0,1715.0,2255.0,1821.0,für weitere Stufen verwandbar,0.0,uzun
+train,28,d28_C326_D2_P1,1813.0,1762.0,2452.0,1862.0,für weitere Stufen verwandbar,0.0,uzun
+train,28,d28_C326_D2_P3,1764.0,1709.0,2270.0,1811.0,für weitere Stufen verwandbar,0.0,uzun
+train,29,d29_C348_D2_P4,52.0,584.0,812.0,830.0,Stabiisierung mit Dioden 2,0.0,uzun
+train,29,d29_C337_D1_P3,347.0,424.0,1564.0,588.0,Reihenschaltung Spule Widerstand 1,0.0,uzun
+train,29,d29_C345_D2_P2,312.0,932.0,1240.0,1065.0,Spannungsstabilisierung Reihentransistor 2,0.0,uzun
+train,29,d29_C343_D1_P4,130.0,313.0,1229.0,540.0,Glättungsschaltung mit LC-Sieb 1,0.0,uzun
+train,29,d29_C343_D2_P1,291.0,378.0,1155.0,500.0,Glättungsschaltung mit LC-Sieb 2,0.0,uzun
+train,29,d29_C343_D2_P4,209.0,341.0,1269.0,617.0,Glättungsschaltung mit LC-Sieb 2,0.0,uzun
+train,29,d29_C345_D1_P1,309.0,386.0,1347.0,492.0,Spannungsstabilisierung Reihentransistor 1,0.0,uzun
+train,29,d29_C345_D1_P2,124.0,1197.0,932.0,1325.0,Spannungsstabilisierung Reihentransistor 1,0.0,uzun
+train,29,d29_C337_D1_P1,368.0,219.0,1320.0,333.0,Reihenschaltung Spule Widerstand 1,0.0,uzun
+train,29,d29_C337_D2_P2,60.0,512.0,1074.0,689.0,Reihenschaltung Spule Widerstand 2,0.0,uzun
+train,29,d29_C337_D1_P2,16.0,1053.0,790.0,1232.0,Reihenschaltung Spule Widerstand 1,0.0,uzun
+train,29,d29_C337_D2_P3,113.0,425.0,1299.0,579.0,Reihenschaltung Spule Widerstand 2,0.0,uzun
+train,29,d29_C343_D1_P2,203.0,1003.0,1033.0,1161.0,Glättungsschaltung mit LC-Sieb 1,0.0,uzun
+train,29,d29_C348_D1_P1,297.0,121.0,1013.0,243.0,Stabiisierung mit Dioden 1,0.0,uzun
+train,29,d29_C337_D1_P4,180.0,416.0,1316.0,634.0,Reihenschaltung Spule Widerstand 1,0.0,uzun
+train,29,d29_C348_D2_P2,90.0,1139.0,600.0,1263.0,Stabiisierung mit Dioden 2,0.0,uzun
+train,29,d29_C345_D1_P4,189.0,247.0,1410.0,489.0,Spannungsstabilisierung Reihentransistor 1,0.0,uzun
+train,29,d29_C348_D1_P3,445.0,301.0,1335.0,461.0,Stabiisierung mit Dioden 1,0.0,uzun
+train,29,d29_C348_D1_P4,177.0,467.0,1023.0,651.0,Stabiisierung mit Dioden 1,0.0,uzun
+train,29,d29_C337_D2_P1,364.0,491.0,1397.0,656.0,Reihenschaltung Spule Widerstand 2,0.0,uzun
+train,29,d29_C343_D1_P3,35.0,272.0,1203.0,474.0,Glättungsschaltung mit LC-Sieb 1,0.0,uzun
+train,29,d29_C343_D2_P3,446.0,298.0,1514.0,478.0,Glättungsschaltung mit LC-Sieb 2,0.0,uzun
+train,29,d29_C343_D2_P2,290.0,1228.0,1072.0,1362.0,Glättungsschaltung mit LC-Sieb 2,0.0,uzun
+train,29,d29_C348_D1_P2,75.0,1148.0,687.0,1264.0,Stabiisierung mit Dioden 1,0.0,uzun
+train,29,d29_C343_D1_P1,403.0,307.0,1355.0,441.0,Glättungsschaltung mit LC-Sieb 1,0.0,uzun
+train,29,d29_C345_D2_P4,218.0,473.0,1412.0,770.0,Spannungsstabilisierung Reihentransistor 2,0.0,uzun
+train,29,d29_C337_D2_P4,217.0,537.0,1423.0,709.0,Reihenschaltung Spule Widerstand 2,0.0,uzun
+train,29,d29_C348_D2_P3,274.0,-1.0,1106.0,231.0,Stabiisierung mit Dioden 2,0.0,uzun
+train,29,d29_C348_D2_P1,334.0,385.0,1047.0,516.0,Stabiisierung mit Dioden 2,0.0,uzun
+train,29,d29_C345_D1_P3,376.0,535.0,1634.0,673.0,Spannungsstabilisierung Reihentransistor 1,0.0,uzun
+train,29,d29_C345_D2_P1,459.0,361.0,1542.0,500.0,Spannungsstabilisierung Reihentransistor 2,0.0,uzun
+train,29,d29_C345_D2_P3,356.0,458.0,1618.0,631.0,Spannungsstabilisierung Reihentransistor 2,0.0,uzun
