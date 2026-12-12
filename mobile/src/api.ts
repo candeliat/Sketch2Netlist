@@ -8,6 +8,9 @@ import { Platform } from 'react-native';
 const DETECT_TIMEOUT_MS = 60_000;
 // Değer okuma için bekleme süresi. Neden 5 dk: OCR işlemcide yazı başına ~0,5 sn; 100 yazılık şema birkaç dakika sürebilir.
 const VALUES_TIMEOUT_MS = 300_000;
+// Tel bağlantıları için bekleme süresi. Neden 3 dk: 12 MP fotoğrafta işlemcide ~30 sn (eşikleme ~12 sn), ilk istekte ~50 sn;
+// yavaş bilgisayarda bunun birkaç katı.
+const CONNECTIONS_TIMEOUT_MS = 180_000;
 // Bağlantı testi için bekleme süresi. Neden kısa: adres yanlışsa kullanıcı uzun beklemesin.
 const HEALTH_TIMEOUT_MS = 5_000;
 
@@ -33,6 +36,19 @@ export type ValuesResponse = {
   baglanmayan: string[];
   yazi_sayisi: number;
   bos_eleman: number;
+  sure_ms: number;
+  boyut: [number, number];
+  gorsel_jpeg_base64: string;
+};
+
+export type NetElement = { no: number; sinif: string; kutu: number[]; sira: number };
+
+export type Net = { no: number; elemanlar: number[]; renk: string };
+
+export type ConnectionsResponse = {
+  elemanlar: NetElement[];
+  dugumler: Net[];
+  baglanmayan_uc: number;
   sure_ms: number;
   boyut: [number, number];
   gorsel_jpeg_base64: string;
@@ -70,6 +86,11 @@ export function detectImage(baseUrl: string, imageUri: string): Promise<DetectRe
 /** Fotoğrafı sunucuya gönderir; yazıların okunup elemanlara bağlanmış hâlini döndürür. */
 export function readValues(baseUrl: string, imageUri: string): Promise<ValuesResponse> {
   return upload(`${baseUrl}/degerler`, imageUri, VALUES_TIMEOUT_MS);
+}
+
+/** Fotoğrafı sunucuya gönderir; tel bağlantılarını (hangi elemanlar aynı düğümde) döndürür. */
+export function readConnections(baseUrl: string, imageUri: string): Promise<ConnectionsResponse> {
+  return upload(`${baseUrl}/baglantilar`, imageUri, CONNECTIONS_TIMEOUT_MS);
 }
 
 /** Fotoğrafı form verisi olarak yükler. Alan adı "file" sunucudaki parametreyle aynı olmalı. */

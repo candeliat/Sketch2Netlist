@@ -35,7 +35,9 @@ USE_CROSSOVER = os.environ.get("WIRES_CROSSOVER", "0") == "1"
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
 WIRE_INPUT = os.environ.get("WIRES_INPUT", "ikili_temiz")
-NET_COLORS = 24       # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
+# Düğüm renklerinin OpenCV ton aralığı. Neden 15-165: kırmızı (0 ve 179 çevresi) bağlanmayan uçlara ayrıldı.
+NET_HUE_MIN, NET_HUE_MAX = 15, 165
+NET_COLORS = 24      # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
 # Yazılar bağlamaya eleman olarak verilmez; mürekkepleri silinir. Neden: yazı elektriksel değil, ama eleman sayılırsa tel
 # uçlarını kendine çekip gerçek bağlantıyı koparabiliyor (C276 denemesinde görüldü).
 NON_CONDUCTIVE = {"text"}
@@ -43,7 +45,10 @@ TEXT_ERASE_PAD = 0.1  # Yazı kutusu silinirken her yana kutu boyunun bu oranı 
 # Aynı elemana farklı sınıfla iki kutu konmuşsa (YOLO'nun NMS'i sınıf başına) düşük güvenli olan atılır. Neden 0,5: yaygın NMS
 # eşiği; doğrulamada 0,3/0,5/0,7 aynı sonucu verdi (74 fazla kutudan 17-19'u gitti, doğru eşleşme kaybı 0).
 OVERLAP_IOU = 0.5
-DRAW_THICKNESS = 3    # Görseldeki çizgi kalınlığı (piksel, 1000 px'lik görüntü için; boyutla ölçeklenir).
+# Uygulamadaki bağlantı listesinde gösterilmeyen sınıflar. Neden: birleşim noktası ve kesişim eleman değil, telin parçası;
+# düğümler bunların üzerinden zaten birleşiyor (değerlendirme de yalnız elektriksel elemanların çiftlerini sayıyor).
+NOT_LISTED = {"junction", "crossover"}
+DRAW_THICKNESS = 3   # Görseldeki çizgi kalınlığı (piksel, 1000 px'lik görüntü için; boyutla ölçeklenir).
 
 
 def box_iou(a, b):
@@ -148,8 +153,12 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
 
 
 def net_color(index):
-    """Düğüm numarasından ayırt edilebilir bir BGR rengi (HSV çemberinde altın oran adımı)."""
-    hue = int((index * 0.618034 % 1.0) * 179)
+    """Düğüm numarasından ayırt edilebilir bir BGR rengi (HSV çemberinde altın oran adımı).
+
+    Ton kırmızı bandın dışında tutulur (OpenCV tonu 0-179; kırmızı 0 ve 179 çevresi). Neden: bağlanmayan uç kırmızı çiziliyor;
+    ilk sürümde 0 numaralı düğüm de kırmızı çıkıyor, ikisi karışıyordu.
+    """
+    hue = NET_HUE_MIN + int((index * 0.618034 % 1.0) * (NET_HUE_MAX - NET_HUE_MIN))
     hsv = np.uint8([[[hue, 230, 220]]])
     return tuple(int(c) for c in cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0])
 
@@ -171,6 +180,27 @@ def draw_nets(image_bgr, detections, result):
         color = net_color(end["dugum"]) if end["dugum"] is not None else (0, 0, 255)
         cv2.circle(canvas, (end["x"], end["y"]), thickness * 2, color, -1)
     return canvas
+
+
+def net_summary(detections, result):
+    """Uygulama için düğüm özeti: listelenen elemanlara 1'den numara verir, her düğümde hangi numaralı elemanlar olduğunu söyler.
+
+    Girdi: tespitler ve extract_nets çıktısı. Çıktı: {"elemanlar": [{"no", "sinif", "kutu", "sira"}],
+    "dugumler": [{"no", "elemanlar", "renk"}], "baglanmayan_uc": sayı}. "sira" tespit listesindeki sıradır (görsele numara yazmak için).
+    Yalnız en az iki listelenen elemanı birleştiren düğümler verilir: tek elemanlı düğüm bir bağlantı değildir.
+    Renk (#rrggbb) görseldeki düğüm rengiyle aynıdır; liste ile görsel böylece eşleştirilir.
+    """
+    listed = sorted({end["eleman"] for end in result["uclar"]} - {i for i, d in enumerate(detections) if d["sinif"] in NOT_LISTED})
+    number = {index: n + 1 for n, index in enumerate(listed)}
+    elements = [{"no": number[i], "sinif": detections[i]["sinif"], "kutu": detections[i]["kutu"], "sira": i} for i in listed]
+    nets = []
+    for node, members in sorted(result["dugumler"].items()):
+        shown = sorted(number[m] for m in members if m in number)
+        if len(shown) >= 2:
+            b, g, r = net_color(node)
+            nets.append({"no": len(nets) + 1, "elemanlar": shown, "renk": f"#{r:02x}{g:02x}{b:02x}"})
+    loose = sum(end["dugum"] is None for end in result["uclar"])
+    return {"elemanlar": elements, "dugumler": nets, "baglanmayan_uc": loose}
 
 
 def component_pairs(nodes, keep):

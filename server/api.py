@@ -15,7 +15,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import detection, ocr  # noqa: E402
+from src import detection, ocr, wires  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -28,6 +28,10 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Değerler görselindeki çizim rengi (BGR) ve görselin uzun kenarına göre çizgi kalınlığı. Neden oran: fotoğraf boyutu değişken.
 MATCH_COLOR = (200, 60, 0)
 LINE_RATIO = 1 / 500
+
+# Bağlantılar görselinde eleman numaralarının rengi (BGR). Neden kırmızı: düğüm renkleri doygun, kırmızı numara metni
+# Değerler sekmesiyle aynı ve kâğıt üstünde seçiliyor.
+NUMBER_COLOR = (0, 0, 255)
 
 # Tarayıcıdan (uygulamanın web sürümü) istek kabul edilen adresler: bu bilgisayar ve ev/okul ağları.
 # Neden: tarayıcı başka porttaki sunucuya CORS izni olmadan istek göndermez; telefon uygulaması bundan etkilenmez.
@@ -82,6 +86,17 @@ def draw_values(image_bgr, rows):
     return canvas
 
 
+def draw_numbers(image_bgr, elements):
+    """Elemanların numarasını kutularının sol üstüne yazar (listedeki numaralarla görseli eşleştirmek için)."""
+    side = max(image_bgr.shape[:2])
+    thick = max(2, round(side * LINE_RATIO))
+    for element in elements:
+        x1, y1 = int(element["kutu"][0]), int(element["kutu"][1])
+        cv2.putText(image_bgr, str(element["no"]), (x1, max(0, y1 - thick)), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5,
+                    NUMBER_COLOR, thick)
+    return image_bgr
+
+
 def encode_result_image(image_bgr):
     """Kutulu görseli küçültüp base64 JPEG metnine çevirir (JSON içinde göndermek için)."""
     scale = RESULT_MAX_SIDE / max(image_bgr.shape[:2])
@@ -125,3 +140,21 @@ async def values_endpoint(file: UploadFile = File(...)):
     return {"elemanlar": rows, "baglanmayan": unmatched, "yazi_sayisi": len(texts), "bos_eleman": n_components - len(rows),
             "sure_ms": round((time.perf_counter() - start) * 1000), "boyut": [image.shape[1], image.shape[0]],
             "gorsel_jpeg_base64": encode_result_image(draw_values(image, rows))}
+
+
+@app.post("/baglantilar")
+async def connections_endpoint(file: UploadFile = File(...)):
+    """Elemanları bulur, tel bağlantılarını (düğümleri) çıkarır; düğüm listesini ve renkli düğüm görselini döndürür.
+
+    Neden /tespit'ten ayrı: defter çizgisi silme büyük fotoğrafta ~12 sn sürüyor; tespit sonucu onu beklemesin.
+    Ayar Aşama 6'da doğrulamada seçilen: kesişimsiz, defter çizgileri silinmiş ikili girdi (wires.py varsayılanları).
+    """
+    model = get_model()
+    image = await read_image(file)
+    start = time.perf_counter()
+    detections, _ = detection.detect(model, image)
+    result = wires.extract_nets(image, detections)
+    summary = wires.net_summary(detections, result)
+    canvas = draw_numbers(wires.draw_nets(image, detections, result), summary["elemanlar"])
+    return {**summary, "sure_ms": round((time.perf_counter() - start) * 1000), "boyut": [image.shape[1], image.shape[0]],
+            "gorsel_jpeg_base64": encode_result_image(canvas)}

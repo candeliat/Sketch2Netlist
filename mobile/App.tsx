@@ -1,5 +1,5 @@
 // Ana ekran: fotoğraf çek/seç → dizüstündeki sunucuya gönder → bulunan elemanları göster.
-// Sekmeler: Elemanlar (Aşama 4, tespit) ve Değerler (Aşama 5, OCR). Yeni aşamalar bittikçe sekme eklenecek.
+// Sekmeler: Elemanlar (Aşama 4, tespit), Değerler (Aşama 5, OCR) ve Bağlantılar (Aşama 6, teller). Yeni aşamalar bittikçe sekme eklenecek.
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput,
@@ -7,15 +7,19 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { PhotoInput } from './src/PhotoInput';
-import { checkHealth, detectImage, DetectResponse, readValues, ValuesResponse } from './src/api';
+import {
+  checkHealth, ConnectionsResponse, detectImage, DetectResponse, readConnections, readValues, ValuesResponse,
+} from './src/api';
 import { loadServerUrl, saveServerUrl } from './src/settings';
 
 // Ekran kenar boşluğu (px).
 const PADDING = 16;
 
 type Status = { kind: 'idle' | 'ok' | 'error'; text: string };
-type Tab = 'elemanlar' | 'degerler';
-const TABS: { key: Tab; title: string }[] = [{ key: 'elemanlar', title: 'Elemanlar' }, { key: 'degerler', title: 'Değerler' }];
+type Tab = 'elemanlar' | 'degerler' | 'baglantilar';
+const TABS: { key: Tab; title: string }[] = [
+  { key: 'elemanlar', title: 'Elemanlar' }, { key: 'degerler', title: 'Değerler' }, { key: 'baglantilar', title: 'Bağlantılar' },
+];
 
 export default function App() {
   const [serverUrl, setServerUrl] = useState('');
@@ -23,6 +27,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DetectResponse | null>(null);
   const [values, setValues] = useState<ValuesResponse | null>(null);
+  const [connections, setConnections] = useState<ConnectionsResponse | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('elemanlar');
   const { width } = useWindowDimensions();
@@ -46,6 +51,7 @@ export default function App() {
     setBusy(true);
     setResult(null);
     setValues(null);
+    setConnections(null);
     setPhotoUri(uri);
     setStatus({ kind: 'idle', text: 'Sunucuya gönderiliyor...' });
     try {
@@ -68,6 +74,22 @@ export default function App() {
       const v = await readValues(saveServerUrl(serverUrl), photoUri);
       setValues(v);
       setStatus({ kind: 'ok', text: `${v.yazi_sayisi} yazı okundu, ${v.elemanlar.length} elemana bağlandı (${v.sure_ms} ms).` });
+    } catch (e: any) {
+      setStatus({ kind: 'error', text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Neden ayrı düğme: tel çıkarma büyük fotoğrafta yarım dakika sürebilir; yalnız tespit isteyen kullanıcı beklemesin.
+  async function loadConnections() {
+    if (!photoUri) return;
+    setBusy(true);
+    setStatus({ kind: 'idle', text: 'Teller çıkarılıyor (yarım dakika kadar sürebilir)...' });
+    try {
+      const c = await readConnections(saveServerUrl(serverUrl), photoUri);
+      setConnections(c);
+      setStatus({ kind: 'ok', text: `${c.dugumler.length} bağlantı düğümü bulundu (${c.sure_ms} ms).` });
     } catch (e: any) {
       setStatus({ kind: 'error', text: e.message });
     } finally {
@@ -112,6 +134,12 @@ export default function App() {
           </View>
         )}
         {values && tab === 'degerler' && <ValuesView values={values} imageWidth={imageWidth} />}
+        {result && tab === 'baglantilar' && !connections && (
+          <View style={styles.row}>
+            <Button title="Bağlantıları çıkar" onPress={loadConnections} disabled={busy} />
+          </View>
+        )}
+        {connections && tab === 'baglantilar' && <ConnectionsView data={connections} imageWidth={imageWidth} />}
       </ScrollView>
     </View>
   );
@@ -162,6 +190,29 @@ function ValuesView({ values, imageWidth }: { values: ValuesResponse; imageWidth
   );
 }
 
+/** Renkli düğüm görseli ve düğüm listesi: her düğümde birbirine telle bağlı elemanların numaraları (görseldeki kırmızı numaralar). */
+function ConnectionsView({ data, imageWidth }: { data: ConnectionsResponse; imageWidth: number }) {
+  const [w, h] = data.boyut;
+  const name = (no: number) => `${no}. ${data.elemanlar.find((e) => e.no === no)?.sinif ?? '?'}`;
+  return (
+    <View>
+      <Image source={{ uri: `data:image/jpeg;base64,${data.gorsel_jpeg_base64}` }}
+        style={{ width: imageWidth, height: (imageWidth * h) / w }} resizeMode="contain" />
+      <Text style={styles.subtitle}>Düğümler (birbirine bağlı elemanlar)</Text>
+      {data.dugumler.map((net) => (
+        <View key={net.no} style={styles.netRow}>
+          <View style={[styles.netDot, { backgroundColor: net.renk }]} />
+          <Text style={styles.valueName}>{net.elemanlar.map(name).join('  —  ')}</Text>
+        </View>
+      ))}
+      {data.dugumler.length === 0 && <Text style={styles.label}>Birden çok elemanı birleştiren düğüm bulunamadı.</Text>}
+      {data.baglanmayan_uc > 0 && (
+        <Text style={styles.label}>Hiçbir tele bağlanmayan uç (görselde kırmızı nokta): {data.baglanmayan_uc}</Text>
+      )}
+    </View>
+  );
+}
+
 function Button(props: { title: string; onPress: () => void; disabled?: boolean; small?: boolean }) {
   return (
     <Pressable onPress={props.onPress} disabled={props.disabled}
@@ -196,4 +247,7 @@ const styles = StyleSheet.create({
   valueName: { flex: 1 },
   valueRight: { alignItems: 'flex-end' },
   raw: { color: '#888', fontSize: 12 },
+  netRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#ddd' },
+  netDot: { width: 14, height: 14, borderRadius: 7 },  // düğümün görseldeki rengi
 });
