@@ -11,6 +11,8 @@ const VALUES_TIMEOUT_MS = 300_000;
 // Tel bağlantıları için bekleme süresi. Neden 3 dk: 12 MP fotoğrafta işlemcide ~30 sn (eşikleme ~12 sn), ilk istekte ~50 sn;
 // yavaş bilgisayarda bunun birkaç katı.
 const CONNECTIONS_TIMEOUT_MS = 180_000;
+// Netlist için bekleme süresi. Neden 5 dk: tel çıkarma + OCR birlikte; işlemcide ilk istekte modeller de yükleniyor.
+const NETLIST_TIMEOUT_MS = 300_000;
 // Bağlantı testi için bekleme süresi. Neden kısa: adres yanlışsa kullanıcı uzun beklemesin.
 const HEALTH_TIMEOUT_MS = 5_000;
 
@@ -54,6 +56,23 @@ export type ConnectionsResponse = {
   gorsel_jpeg_base64: string;
 };
 
+export type NetlistElement = {
+  ad: string; sinif: string; deger: string | null; deger_kaynagi: string | null; uclar: Record<string, string>; uyarilar: string[];
+};
+
+export type BomRow = { ad: string; sinif: string; deger: string; deger_kaynagi: string };
+
+export type NetlistResponse = {
+  spice: string;
+  malzeme: BomRow[];
+  elemanlar: NetlistElement[];
+  atlananlar: { no: number; sinif: string }[];
+  uyarilar: string[];
+  ngspice: { durum: string; gunluk: string };
+  sure_ms: number;
+  gorsel_jpeg_base64: string;
+};
+
 export type HealthResponse = { durum: string; model_var: boolean; model: string };
 
 /** İsteği belirli sürede bitmezse iptal eder; sunucunun hata mesajını Türkçe olarak fırlatır. */
@@ -91,6 +110,11 @@ export function readValues(baseUrl: string, imageUri: string): Promise<ValuesRes
 /** Fotoğrafı sunucuya gönderir; tel bağlantılarını (hangi elemanlar aynı düğümde) döndürür. */
 export function readConnections(baseUrl: string, imageUri: string): Promise<ConnectionsResponse> {
   return upload(`${baseUrl}/baglantilar`, imageUri, CONNECTIONS_TIMEOUT_MS);
+}
+
+/** Fotoğrafı sunucuya gönderir; SPICE netlistini, malzeme listesini ve ngspice denetimini döndürür. */
+export function readNetlist(baseUrl: string, imageUri: string): Promise<NetlistResponse> {
+  return upload(`${baseUrl}/netlist`, imageUri, NETLIST_TIMEOUT_MS);
 }
 
 /** Fotoğrafı form verisi olarak yükler. Alan adı "file" sunucudaki parametreyle aynı olmalı. */

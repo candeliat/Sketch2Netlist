@@ -1,0 +1,170 @@
+"""Aşama 7 — Uçtan uca netlist değerlendirmesi (Kaggle'da: python -m src.netlist_eval <adım>; puanlama yerelde).
+
+Görüntüler: Aşama 6'nın maskeli doğrulama + test görüntüleri (bağlantı F1'i aynı referansla ölçülsün diye).
+Zincir: tespit (gerçek / YOLO) → yön modeli → tel düğümleri (varsayılan ayar) → uç rolleri → OCR yazıları (Kaggle 7
+okumaları, bağlamlı çözme ocr.CONTEXT_MARGIN) → SPICE → ngspice çalışma noktası.
+Ayarlar doğrulamada seçilir; test yalnız raporlanır.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+
+from src import netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
+
+OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
+INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
+CIR = OUT / "cir"
+NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
+# ngspice günlüğündeki hata türleri (sırayla aranır; ilk uyan yazılır).
+NGSPICE_ERRORS = (("tekil_matris", r"singular matrix"), ("dc_yolu_yok", r"no dc path|floating"),
+                  ("zaman_adimi", r"timestep too small"), ("yakinsamadi", r"iteration limit|convergence"),
+                  ("sozdizimi", r"error|unknown|unrecognized|syntax"))
+
+
+def k7_folder():
+    """Kaggle 7 çıktısının (okumalar) klasörü."""
+    return next(INPUT.rglob("okuma_ince_ayar_gercek.csv")).parent
+
+
+def texts_by_image(folder, source, names):
+    """Kaggle 7 ince ayarlı okumalarından, bağlamlı çözme uygulanmış yazılar: {görüntü: [{"kutu", "metin"}]}."""
+    frame, arrays, characters = ocr_eval.load_model_readings(folder, "ince_ayar", source)
+    frame = frame[frame.goruntu.isin(names)]
+    cache = ocr_eval.context_cache(frame, arrays, characters, ocr_eval.components_by_image(source, folder))
+    frame = frame.assign(okunan=ocr_eval.apply_context(frame, cache, ocr.CONTEXT_MARGIN))
+    return {name: [{"kutu": [r.x1, r.y1, r.x2, r.y2], "metin": r.okunan} for r in g.itertuples()]
+            for name, g in frame.groupby("goruntu")}
+
+
+def run_one(image, dets, prepared, model, texts):
+    """Tek görüntü × kutu kaynağı için zincir. Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
+    start = time.time()
+    angles = orientation.predict_angles(model, image, dets)
+    nets = wires.extract_nets(image, dets, prepared=prepared)
+    role_map = roles.assign_roles(dets, nets, angles, prepared < 128)
+    result = netlist.build(dets, nets, role_map, texts)
+    record = {"tespitler": dets, "dugumler": {str(k): v for k, v in nets["dugumler"].items()},
+              "acilar": {str(k): v for k, v in angles.items()}, "elemanlar": result["elemanlar"],
+              "atlananlar": result["atlananlar"], "uyarilar": result["uyarilar"], "sure": round(time.time() - start, 2)}
+    return record, result["spice"]
+
+
+def build_all():
+    """Bütün görüntüler için netlist üretir. Çıktı: netlist.json, cir/<görüntü>_<kaynak>.cir."""
+    _, meta = ocr_eval.read_manifest()
+    mapping = json.loads(meta.read("class_mapping.json"))
+    detected = json.loads((OUT / "yolo_kutular.json").read_text(encoding="utf-8"))
+    model = orientation.load_model(next(INPUT.rglob("yon/egitim/weights/best.pt")))
+    images = pd.read_csv(OUT / "goruntuler.csv")
+    texts = {s: texts_by_image(k7_folder(), s, set(images.yolo_name)) for s in ("gercek", "yolo")}
+    ocr_eval.DATA, records = wires_eval.DATA, {}
+    CIR.mkdir(parents=True, exist_ok=True)
+    for row in images.itertuples():
+        image = ocr_eval.load_image(row)
+        prepared = wires.wire_input(image)
+        for source, dets in (("gercek", wires_eval.truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name])):
+            try:
+                record, spice = run_one(image, dets, prepared, model, texts[source].get(row.yolo_name, []))
+            except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
+                record, spice = {"hata": repr(error)[:300]}, None
+            records[f"{row.yolo_name}|{source}"] = record
+            if spice:
+                (CIR / f"{row.yolo_name}_{source}.cir").write_text(spice, encoding="utf-8")
+        print(row.yolo_name, "tamam", flush=True)
+    (OUT / "netlist.json").write_text(json.dumps(records), encoding="utf-8")
+
+
+def classify_log(text, returncode):
+    """ngspice günlüğünden sonuç: "basarili" ya da hata türü."""
+    lowered = text.lower()
+    for name, pattern in NGSPICE_ERRORS:
+        if re.search(pattern, lowered):
+            return name
+    return "basarili" if returncode == 0 else "diger"
+
+
+def run_ngspice():
+    """Her .cir dosyasında ngspice çalışma noktası analizi. Çıktı: ngspice_sonuclari.csv ve günlükler (cir/*.log)."""
+    rows = []
+    for path in sorted(CIR.glob("*.cir")):
+        try:
+            done = subprocess.run(["ngspice", "-b", str(path)], capture_output=True, text=True, timeout=NGSPICE_TIMEOUT)
+            log, code = done.stdout + done.stderr, done.returncode
+        except subprocess.TimeoutExpired:
+            log, code = "zaman aşımı", -1
+        path.with_suffix(".log").write_text(log, encoding="utf-8")
+        name, source = path.stem.rsplit("_", 1)
+        rows.append({"goruntu": name, "kaynak": source, "sonuc": "zaman_asimi" if code == -1 else classify_log(log, code)})
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / "ngspice_sonuclari.csv", index=False)
+    print(table.groupby(["kaynak", "sonuc"]).size().to_string())
+
+
+def image_row(name, record, reference, row, ngspice):
+    """Tek görüntü × kaynak için ölçüm satırı: bağlantı çiftleri, değer kaynakları, rol yöntemleri, ngspice sonucu."""
+    effective = (int(row.eff_w), int(row.eff_h))
+    frame, _ = wires_eval.choose_frame(reference, record["tespitler"], effective)
+    counts = wires_eval.pair_counts(reference, frame, effective, record)
+    elements = record["elemanlar"]
+    methods = [m for e in elements for m in e["yontemler"].values()]
+    valued = [e for e in elements if e.get("deger_kaynagi") in ("ocr", "varsayilan")]
+    return {**counts, "eleman": len(elements), "eksik_baglanti": sum(e["satir"].startswith("*") for e in elements),
+            "deger_ocr": sum(e.get("deger_kaynagi") == "ocr" for e in valued), "deger_gereken": len(valued),
+            "rol_olculen": sum(m in ("yon", "ok", "isaret") for m in methods), "rol_varsayilan": methods.count("varsayilan"),
+            "transistor": sum(e["sinif"] == "transistor.bjt" for e in elements),
+            "tip_parca_adi": sum(e.get("tip_kaynagi") == "parca_adi" for e in elements),
+            "toprak_yok": int(any("toprak" in w for w in record["uyarilar"])), "ngspice": ngspice}
+
+
+def score(folder=OUT):
+    """Yerel puanlama. Çıktı: netlist_puanlar.csv (görüntü başına) ve netlist_ozet.csv (bölme × kaynak)."""
+    folder = Path(folder)
+    records = json.loads((folder / "netlist.json").read_text(encoding="utf-8"))
+    references = json.loads((folder / "referans.json").read_text(encoding="utf-8"))
+    images = pd.read_csv(folder / "goruntuler.csv").set_index("yolo_name")
+    spice = pd.read_csv(folder / "ngspice_sonuclari.csv").set_index(["goruntu", "kaynak"]).sonuc.to_dict()
+    rows = []
+    for key, record in records.items():
+        name, source = key.split("|")
+        base = {"goruntu": name, "split": images.loc[name].split, "kaynak": source, "hata": record.get("hata", "")}
+        if "hata" not in record:
+            base.update(image_row(name, record, references[name], images.loc[name], spice.get((name, source), "yok")))
+        rows.append(base)
+    table = pd.DataFrame(rows)
+    table.to_csv(folder / "netlist_puanlar.csv", index=False)
+    return summarize(table, folder)
+
+
+def summarize(table, folder):
+    """Bölme × kaynak özeti: bağlantı F1, ngspice başarı oranı, OCR'dan gelen değer oranı, ölçülen rol oranı."""
+    rows = []
+    for (split, source), g in table.groupby(["split", "kaynak"]):
+        tp, fp, fn = g.dogru.sum(), g.yanlis.sum(), g.kacan.sum()
+        rows.append({"split": split, "kaynak": source, "goruntu": len(g), "hata": int((g.hata.fillna("") != "").sum()),
+                     "baglanti_f1": round(2 * tp / max(2 * tp + fp + fn, 1), 4), "tam_devre": round(g.tam.mean(), 3),
+                     "ngspice_basarili": round((g.ngspice == "basarili").mean(), 3),
+                     "deger_ocr_orani": round(g.deger_ocr.sum() / max(g.deger_gereken.sum(), 1), 3),
+                     "rol_olculen_orani": round(g.rol_olculen.sum() / max(g.rol_olculen.sum() + g.rol_varsayilan.sum(), 1), 3),
+                     "transistor_tip_parca_adi": f"{int(g.tip_parca_adi.sum())}/{int(g.transistor.sum())}",
+                     "eksik_baglantili_eleman": f"{int(g.eksik_baglanti.sum())}/{int(g.eleman.sum())}",
+                     "toprak_yok": int(g.toprak_yok.sum())})
+        errors = g.ngspice.value_counts().to_dict()
+        rows[-1]["ngspice_dagilim"] = json.dumps(errors, ensure_ascii=False)
+    summary = pd.DataFrame(rows)
+    summary.to_csv(folder / "netlist_ozet.csv", index=False)
+    return summary
+
+
+STEPS = {"hazirla": wires_eval.prepare, "referans": wires_eval.build_references, "yolo": wires_eval.run_yolo,
+         "netlist": build_all, "ngspice": run_ngspice}
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    STEPS[sys.argv[1]]()

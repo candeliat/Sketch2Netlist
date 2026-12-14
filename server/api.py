@@ -15,7 +15,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import detection, ocr, wires  # noqa: E402
+from src import detection, netlist, ocr, orientation, roles, wires  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -37,10 +37,15 @@ NUMBER_COLOR = (0, 0, 255)
 # Neden: tarayıcı başka porttaki sunucuya CORS izni olmadan istek göndermez; telefon uygulaması bundan etkilenmez.
 WEB_ORIGIN_REGEX = r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?"
 
+# Yön modeli (Aşama 7, Kaggle 9 çıktısı). Yoksa roller temel duruşla varsayılır ve yanıtta uyarı döner.
+ORIENTATION_PATH = Path(os.environ.get("ORIENTATION_PATH", Path(__file__).resolve().parent.parent / "models" / "yon.pt"))
+# ngspice denetiminin zaman sınırı (saniye). Neden: çalışma noktası küçük devrede anında biter; takılırsa istek beklemesin.
+NGSPICE_TIMEOUT = 20
+
 app = FastAPI(title="Devre Şeması Dijitalleştirme API")
 app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_REGEX, allow_methods=["GET", "POST"], allow_headers=["*"])
 MODEL_PATH = Path(os.environ.get("MODEL_PATH", detection.DEFAULT_MODEL_PATH))
-_state = {"model": None, "ocr": None}
+_state = {"model": None, "ocr": None, "yon": None}
 
 
 def get_model():
@@ -58,6 +63,32 @@ def get_ocr():
     if _state["ocr"] is None:
         _state["ocr"] = ocr.load_paddle()
     return _state["ocr"]
+
+
+def get_orientation():
+    """Yön modelini ilk istekte yükler; dosya yoksa None (roller varsayılana düşer, uyarıyla)."""
+    if _state["yon"] is None and ORIENTATION_PATH.exists():
+        _state["yon"] = orientation.load_model(ORIENTATION_PATH)
+    return _state["yon"]
+
+
+def check_spice(spice_text):
+    """ngspice kuruluysa çalışma noktası analizini koşar. Çıktı: {"durum": "basarili"/hata/"kurulu_degil", "gunluk"}."""
+    import shutil
+    import subprocess
+    import tempfile
+    if shutil.which("ngspice") is None:
+        return {"durum": "kurulu_degil", "gunluk": ""}
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "devre.cir"
+        path.write_text(spice_text, encoding="utf-8")
+        try:
+            done = subprocess.run(["ngspice", "-b", str(path)], capture_output=True, text=True, timeout=NGSPICE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return {"durum": "zaman_asimi", "gunluk": ""}
+    log = done.stdout + done.stderr
+    has_error = done.returncode != 0 or any(w in log.lower() for w in ("error", "singular", "no dc path"))
+    return {"durum": "hatali" if has_error else "basarili", "gunluk": log[-3000:]}
 
 
 async def read_image(file):
@@ -158,3 +189,37 @@ async def connections_endpoint(file: UploadFile = File(...)):
     canvas = draw_numbers(wires.draw_nets(image, detections, result), summary["elemanlar"])
     return {**summary, "sure_ms": round((time.perf_counter() - start) * 1000), "boyut": [image.shape[1], image.shape[0]],
             "gorsel_jpeg_base64": encode_result_image(canvas)}
+
+
+def draw_names(image_bgr, detections, elements):
+    """Netlistteki eleman adlarını (R1, Q2...) kutuların sol üstüne yazar."""
+    side = max(image_bgr.shape[:2])
+    thick = max(2, round(side * LINE_RATIO))
+    for element in elements:
+        x1, y1 = (int(v) for v in detections[element["no"]]["kutu"][:2])
+        cv2.putText(image_bgr, element["ad"], (x1, max(0, y1 - thick)), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5, NUMBER_COLOR, thick)
+    return image_bgr
+
+
+@app.post("/netlist")
+async def netlist_endpoint(file: UploadFile = File(...)):
+    """Uçtan uca: tespit → yön → tel düğümleri → uç rolleri → OCR → SPICE (+ malzeme listesi, ngspice denetimi varsa).
+
+    Neden ayrı uç: OCR ve defter çizgisi silme işlemcide birkaç saniye sürüyor; diğer sekmeler bunu beklemesin.
+    """
+    model = get_model()
+    image = await read_image(file)
+    start = time.perf_counter()
+    detections, _ = detection.detect(model, image)
+    yon = get_orientation()
+    angles = orientation.predict_angles(yon, image, detections) if yon is not None else {}
+    prepared = wires.wire_input(image)
+    nets = wires.extract_nets(image, detections, prepared=prepared)
+    role_map = roles.assign_roles(detections, nets, angles, prepared < 128)
+    result = netlist.build(detections, nets, role_map, ocr.read_texts(get_ocr(), image, detections))
+    warnings = result["uyarilar"] + ([] if yon is not None else ["Yön modeli yok: kutuplu elemanların uçları varsayıldı."])
+    canvas = draw_names(wires.draw_nets(image, detections, nets), detections, result["elemanlar"])
+    return {"spice": result["spice"], "malzeme": netlist.bill_of_materials(result),
+            "elemanlar": [{k: e.get(k) for k in ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")} for e in result["elemanlar"]],
+            "atlananlar": result["atlananlar"], "uyarilar": warnings, "ngspice": check_spice(result["spice"]),
+            "sure_ms": round((time.perf_counter() - start) * 1000), "gorsel_jpeg_base64": encode_result_image(canvas)}

@@ -1,0 +1,19 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-10-netlist",
+  "title": "kaggle-10-netlist",
+  "code_file": "../../notebooks/kaggle_10_netlist.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-7-ocr-aday",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-9-yon"
+  ],
+  "model_sources": []
+}

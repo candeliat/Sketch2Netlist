@@ -88,8 +88,10 @@ def to_components(detections, use_crossover=USE_CROSSOVER):
         if index in dropped or det["sinif"] in NON_CONDUCTIVE or (det["sinif"] == "crossover" and not use_crossover):
             continue
         x1, y1, x2, y2 = (int(round(v)) for v in det["kutu"])
+        # Köşe sırası hazır kodun beklediği gibi: sağ üst, sol üst, sol alt, sağ alt (netlist.derive_pins_from_obb).
+        # Önceden sol üstten başlıyordu; çok uçlu elemanların uçları yatayda aynalanıyordu (op-amp girişi sağda).
         components.append((CLASS_IDS.get(det["sinif"], CLASS_IDS["other_component"]),
-                           [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], (x1, y1, x2, y2)))
+                           [(x2, y1), (x1, y1), (x1, y2), (x2, y2)], (x1, y1, x2, y2)))
         origin.append(index)
     return components, origin
 

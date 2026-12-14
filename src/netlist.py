@@ -1,0 +1,193 @@
+"""Aşama 7 — Netlist yazıcı (bizim kodumuz): elemanlar + değerler + düğümler + uç rolleri → SPICE, JSON, malzeme listesi.
+
+Kurallar (dürüst çıktı için):
+- Okunamayan değer uydurulmaz: .param ile varsayılan konur ve satırda "VARSAYILAN" diye işaretlenir.
+- İkiden az düğüme bağlı eleman yorum satırına alınır (simülasyonu bozar; neden yazılır).
+- Simülasyonda karşılığı olmayan sınıflar (entegre, mantık kapısı, anahtar, lamba...) yorum olarak listelenir.
+- Toprak yoksa ilk kaynağın − ucu 0 düğümü seçilir ve uyarı yazılır.
+"""
+import re
+
+from src import ocr
+
+SPICE_PREFIX = {"resistor": "R", "capacitor.unpolarized": "C", "capacitor.polarized": "C", "inductor": "L",
+                "diode": "D", "diode.light_emitting": "D", "transistor.bjt": "Q", "transistor.fet": "M",
+                "voltage.dc": "V", "voltage.battery": "V", "voltage.ac": "V", "operational_amplifier": "X"}
+# Değer okunamazsa konan varsayılanlar. Neden bu değerler: yaygın ders devrelerinde tipik büyüklükler; çalışma noktası
+# analizi çözülebilsin diye. Hepsi çıktıda "VARSAYILAN" diye işaretlenir.
+DEFAULT_VALUES = {"R": 1e3, "C": 1e-6, "L": 1e-3, "V": 5.0}
+AC_AMPLITUDE, AC_FREQUENCY = 1.0, 1e3  # Değeri okunamayan AC kaynak: 1 V, 1 kHz sinüs (varsayılan).
+# SPICE ön ekleri (SPICE'ta "M" mili demektir; mega "Meg").
+SPICE_SUFFIXES = (("T", 1e12), ("G", 1e9), ("Meg", 1e6), ("k", 1e3), ("", 1.0), ("m", 1e-3), ("u", 1e-6), ("n", 1e-9),
+                  ("p", 1e-12), ("f", 1e-15))
+# Bilinen PNP parça adları (OCR'ın okuduğu yakındaki yazıdan). Neden liste: ok yönünü çizimden çıkarmak güvenilmez;
+# ders şemalarında parça adı sık yazılıyor. Listede yoksa NPN varsayılır (uyarıyla).
+PNP_PART_RE = re.compile(r"^(BC55[6-9]|BC560|BC32[78]|BC807|2N390[56]|2N2907|2N4403|2N5401|TIP(30|32|34|42|117|12[5-7]|147)"
+                         r"|BD1(36|38|40)|BD24[24]|2N2955|MJ2955|A1015|S8550|S901[25])", re.I)
+# Transistör parça adı biçimi (PNP listesinde yoksa NPN demektir). Neden: TIP31C gibi bilinen bir ad okunmuşsa NPN de ölçülmüş
+# sayılır; hiçbir ad okunmamışsa NPN yalnız varsayımdır (uyarı yazılır).
+PART_RE = re.compile(r"^(TIP|BC|BD|BF|2N|MJE?|S8|S9)\d", re.I)
+# Yakındaki parça adı araması: transistör kutusunun uzun kenarının bu katı kadar uzaklık.
+PART_SEARCH_DISTANCE = 1.5
+# Varsayılan modeller (ad → satır). Neden genel modeller: parça adı çoğu şemada yok; çalışma noktası için yeterli.
+MODELS = {"DMOD": ".model DMOD D", "QNPN": ".model QNPN NPN(BF=100)", "QPNP": ".model QPNP PNP(BF=100)",
+          "NMOD": ".model NMOD NMOS(LEVEL=1 VTO=2 KP=0.1)"}
+# İdeal op-amp: girişler arası farkı 1e5 kazançla çıkışa veren bağımlı kaynak (besleme uçları yok sayılır).
+OPAMP_SUBCKT = (".subckt OPAMP arti eksi cikis", "E1 cikis 0 arti eksi 1e5", ".ends OPAMP")
+
+
+def spice_number(value):
+    """Sayıyı SPICE yazımına çevirir: 4700 → "4.7k", 1e-6 → "1u", 2e6 → "2Meg"."""
+    if value == 0:
+        return "0"
+    for suffix, scale in SPICE_SUFFIXES:
+        if abs(value) >= scale * 0.9999:
+            return f"{value / scale:.4g}{suffix}"
+    return f"{value:.4g}"
+
+
+def text_labels(texts, detections):
+    """OCR yazılarından her elemanın adı ve değeri: {tespit sırası: {"ad", "deger"}} (ocr.match_texts ile)."""
+    component_index = [i for i, d in enumerate(detections) if d["sinif"] not in ocr.NOT_COMPONENTS]
+    components = [detections[i] for i in component_index]
+    labels = {}
+    for match in ocr.match_texts(texts, components):
+        label = labels.setdefault(component_index[match["eleman"]], {})
+        text = texts[match["yazi"]]["metin"]
+        if match["tur"] == "ad":
+            label["ad"] = ocr.parse_reference(text)["ad"]
+        else:
+            label["deger"] = ocr.parse_value(text)
+    return labels
+
+
+def transistor_type(texts, box):
+    """Yakında okunan parça adından transistör tipi: "pnp", "npn" (bilinen ad) ya da None (ad okunmadı)."""
+    reach = PART_SEARCH_DISTANCE * max(box[2] - box[0], box[3] - box[1])
+    parts = [ocr.normalize_text(t["metin"]) for t in texts if ocr.box_distance(t["kutu"], box) <= reach]
+    if any(PNP_PART_RE.match(p) for p in parts):
+        return "pnp"
+    return "npn" if any(PART_RE.match(p) for p in parts) else None
+
+
+def node_names(nets, detections, roles):
+    """Düğüm numarası → SPICE adı. Toprağa bağlı düğümler "0"; toprak yoksa ilk kaynağın − ucu. Çıktı: (sözlük, uyarılar)."""
+    nodes = nets["dugumler"]
+    ground = {n for n, members in nodes.items() if any(detections[m]["sinif"] == "gnd" for m in members)}
+    warnings = []
+    if not ground:
+        sources = [i for i, d in enumerate(detections) if d["sinif"].startswith("voltage") and "eksi" in roles.get(i, {})]
+        if sources:
+            ground = {roles[sources[0]]["eksi"][0]}
+            warnings.append("Şemada toprak bulunamadı; ilk kaynağın − ucu 0 düğümü seçildi.")
+        else:
+            warnings.append("Şemada toprak ve kaynak yok; 0 düğümü yok (simülasyon çalışmayabilir).")
+    names, counter = {}, 0
+    for node in sorted(nodes, key=str):
+        if node in ground:
+            names[node] = "0"
+        else:
+            counter += 1
+            names[node] = f"N{counter}"
+    return names, warnings
+
+
+def element_name(prefix, label, used):
+    """OCR adı uygunsa onu (R1), değilse sıradaki boş adı verir; adlar tekil kalır."""
+    name = (label or {}).get("ad")
+    if name and name[0].upper() == prefix[0] and name.upper() not in used:
+        used.add(name.upper())
+        return name, "ocr"
+    k = 1
+    while f"{prefix}{k}".upper() in used:
+        k += 1
+    used.add(f"{prefix}{k}".upper())
+    return f"{prefix}{k}", "otomatik"
+
+
+# SPICE satırındaki uç sırası (rol adlarıyla). Kutupsuz iki uçlularda u1, u2.
+PIN_ORDER = {"R": ("u1", "u2"), "L": ("u1", "u2"), "C": ("u1", "u2"), "C+": ("arti", "eksi"), "D": ("anot", "katot"),
+             "Q": ("kollektor", "baz", "emetor"), "M": ("kollektor", "baz", "emetor"), "V": ("arti", "eksi"),
+             "X": ("arti", "eksi", "cikis")}
+
+
+def value_text(prefix, cls, label, name, params):
+    """Elemanın SPICE değer alanı ve kaynağı ("ocr" / "varsayilan"). Okunamayan değer .param ile işaretlenir."""
+    value = (label or {}).get("deger")
+    if value and ocr.value_fits_class(value, cls):
+        number = value["value"]
+        return (f"SIN(0 {spice_number(number)} {spice_number(AC_FREQUENCY)})" if cls == "voltage.ac" else spice_number(number)), "ocr"
+    if cls == "voltage.ac":
+        return f"SIN(0 {spice_number(AC_AMPLITUDE)} {spice_number(AC_FREQUENCY)})", "varsayilan"
+    params.append(f".param {name}_deger={spice_number(DEFAULT_VALUES[prefix])} ; VARSAYILAN: değer okunamadı")
+    return f"{{{name}_deger}}", "varsayilan"
+
+
+def model_name(prefix, cls, pnp):
+    """Yarı iletken elemanın model adı (D, Q, M için); diğerlerinde boş."""
+    if prefix == "D":
+        return "DMOD"
+    if prefix == "Q":
+        return "QPNP" if pnp else "QNPN"
+    return "NMOD" if prefix == "M" else ""
+
+
+def build_element(index, det, role_map, label, names, used, params, texts):
+    """Tek elemanın netlist kaydı: {"ad", "sinif", "uclar": {rol: düğüm adı}, "deger", "kaynaklar", "uyarilar", "satir"}."""
+    cls, prefix = det["sinif"], SPICE_PREFIX[det["sinif"]]
+    name, name_source = element_name(prefix, label, used)
+    order = PIN_ORDER["C+" if cls == "capacitor.polarized" else prefix]
+    pins = {role: names[node] for role, (node, _) in role_map.items() if node in names}
+    if prefix in "RCL" and cls != "capacitor.polarized":
+        pins = {f"u{k}": names[node] for k, (node, _) in enumerate(role_map.values(), 1) if node in names}
+    record = {"no": index, "ad": name, "sinif": cls, "uclar": pins, "yontemler": {r: m for r, (_, m) in role_map.items()},
+              "ad_kaynagi": name_source, "uyarilar": []}
+    distinct = set(pins.values())
+    if len(distinct) < 2 or any(role not in pins for role in order[:2]):
+        record["uyarilar"].append("bağlantısı eksik; netliste yorum olarak yazıldı")
+        record["satir"] = f"* {name} ({cls}): bağlantısı eksik, uçlar: {pins}"
+        return record
+    nodes = [pins.get(role, f"NC_{name}_{role}") for role in order]
+    kind = transistor_type(texts, det["kutu"]) if prefix == "Q" else None
+    pnp = kind == "pnp"
+    if prefix == "Q":
+        record["tip_kaynagi"] = "parca_adi" if kind else "varsayilan"
+        if kind is None:
+            record["uyarilar"].append("NPN varsayıldı (parça adı okunmadı)")
+    value, record["deger_kaynagi"] = ("", "yok") if prefix in "DQMX" else value_text(prefix, cls, label, name, params)
+    tail = "OPAMP" if prefix == "X" else model_name(prefix, cls, pnp) or value
+    if prefix == "M":
+        nodes = nodes + [nodes[2]]  # gövde kaynağa bağlı
+    record["deger"], record["satir"] = value, " ".join([name, *nodes, tail])
+    return record
+
+
+def build(detections, nets, roles, texts):
+    """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları."""
+    names, warnings = node_names(nets, detections, roles)
+    labels, used, params, elements, skipped = text_labels(texts, detections), set(), [], [], []
+    for index, det in enumerate(detections):
+        if det["sinif"] in SPICE_PREFIX:
+            elements.append(build_element(index, det, roles.get(index, {}), labels.get(index), names, used, params, texts))
+        elif det["sinif"] not in ocr.NOT_COMPONENTS | {"gnd"}:
+            skipped.append({"no": index, "sinif": det["sinif"]})
+    return {"elemanlar": elements, "atlananlar": skipped, "uyarilar": warnings,
+            "spice": spice_text(elements, skipped, params, warnings)}
+
+
+def spice_text(elements, skipped, params, warnings):
+    """SPICE metni: başlık, uyarılar, parametreler, elemanlar, modeller, op-amp alt devresi, .op analizi."""
+    lines = ["* Sketch2Netlist — el çiziminden otomatik çıkarılan netlist", *(f"* UYARI: {w}" for w in warnings)]
+    lines += [f"* SİMÜLASYON DIŞI: {s['sinif']} (tespit {s['no']})" for s in skipped]
+    lines += params + [e["satir"] for e in elements]
+    tokens = {token for e in elements if not e["satir"].startswith("*") for token in e["satir"].split()}
+    lines += [line for model, line in MODELS.items() if model in tokens]
+    if "OPAMP" in tokens:
+        lines += list(OPAMP_SUBCKT)
+    return "\n".join(lines + [".op", ".end", ""])
+
+
+def bill_of_materials(netlist):
+    """Malzeme listesi: [{"ad", "sinif", "deger", "deger_kaynagi"}], ada göre sıralı."""
+    return sorted(({"ad": e["ad"], "sinif": e["sinif"], "deger": e.get("deger", ""), "deger_kaynagi": e.get("deger_kaynagi", "yok")}
+                   for e in netlist["elemanlar"]), key=lambda r: (r["ad"][0], len(r["ad"]), r["ad"]))

@@ -1,14 +1,15 @@
 // Ana ekran: fotoğraf çek/seç → dizüstündeki sunucuya gönder → bulunan elemanları göster.
-// Sekmeler: Elemanlar (Aşama 4, tespit), Değerler (Aşama 5, OCR) ve Bağlantılar (Aşama 6, teller). Yeni aşamalar bittikçe sekme eklenecek.
+// Sekmeler: Elemanlar (Aşama 4, tespit), Değerler (Aşama 5, OCR), Bağlantılar (Aşama 6, teller) ve Netlist (Aşama 7, SPICE).
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput,
+  ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
   useWindowDimensions, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { PhotoInput } from './src/PhotoInput';
 import {
-  checkHealth, ConnectionsResponse, detectImage, DetectResponse, readConnections, readValues, ValuesResponse,
+  checkHealth, ConnectionsResponse, detectImage, DetectResponse, NetlistResponse, readConnections, readNetlist, readValues,
+  ValuesResponse,
 } from './src/api';
 import { loadServerUrl, saveServerUrl } from './src/settings';
 
@@ -16,9 +17,10 @@ import { loadServerUrl, saveServerUrl } from './src/settings';
 const PADDING = 16;
 
 type Status = { kind: 'idle' | 'ok' | 'error'; text: string };
-type Tab = 'elemanlar' | 'degerler' | 'baglantilar';
+type Tab = 'elemanlar' | 'degerler' | 'baglantilar' | 'netlist';
 const TABS: { key: Tab; title: string }[] = [
   { key: 'elemanlar', title: 'Elemanlar' }, { key: 'degerler', title: 'Değerler' }, { key: 'baglantilar', title: 'Bağlantılar' },
+  { key: 'netlist', title: 'Netlist' },
 ];
 
 export default function App() {
@@ -28,6 +30,7 @@ export default function App() {
   const [result, setResult] = useState<DetectResponse | null>(null);
   const [values, setValues] = useState<ValuesResponse | null>(null);
   const [connections, setConnections] = useState<ConnectionsResponse | null>(null);
+  const [netlist, setNetlist] = useState<NetlistResponse | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('elemanlar');
   const { width } = useWindowDimensions();
@@ -52,6 +55,7 @@ export default function App() {
     setResult(null);
     setValues(null);
     setConnections(null);
+    setNetlist(null);
     setPhotoUri(uri);
     setStatus({ kind: 'idle', text: 'Sunucuya gönderiliyor...' });
     try {
@@ -90,6 +94,22 @@ export default function App() {
       const c = await readConnections(saveServerUrl(serverUrl), photoUri);
       setConnections(c);
       setStatus({ kind: 'ok', text: `${c.dugumler.length} bağlantı düğümü bulundu (${c.sure_ms} ms).` });
+    } catch (e: any) {
+      setStatus({ kind: 'error', text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Neden ayrı düğme: netlist tel çıkarma ve OCR'ı birlikte çalıştırır; işlemcide en uzun süren istek bu.
+  async function loadNetlist() {
+    if (!photoUri) return;
+    setBusy(true);
+    setStatus({ kind: 'idle', text: 'Netlist çıkarılıyor (teller + değerler + uç rolleri; bir dakika kadar sürebilir)...' });
+    try {
+      const n = await readNetlist(saveServerUrl(serverUrl), photoUri);
+      setNetlist(n);
+      setStatus({ kind: 'ok', text: `${n.elemanlar.length} elemanlı netlist hazır (${n.sure_ms} ms).` });
     } catch (e: any) {
       setStatus({ kind: 'error', text: e.message });
     } finally {
@@ -140,6 +160,12 @@ export default function App() {
           </View>
         )}
         {connections && tab === 'baglantilar' && <ConnectionsView data={connections} imageWidth={imageWidth} />}
+        {result && tab === 'netlist' && !netlist && (
+          <View style={styles.row}>
+            <Button title="Netlist çıkar" onPress={loadNetlist} disabled={busy} />
+          </View>
+        )}
+        {netlist && tab === 'netlist' && <NetlistView data={netlist} imageWidth={imageWidth} imageSize={result?.boyut ?? [1, 1]} />}
       </ScrollView>
     </View>
   );
@@ -213,6 +239,51 @@ function ConnectionsView({ data, imageWidth }: { data: ConnectionsResponse; imag
   );
 }
 
+// ngspice sonucunun kullanıcıya gösterilen adı.
+const SPICE_STATUS: Record<string, string> = {
+  basarili: 'ngspice çalışma noktası çözüldü', hatali: 'ngspice hata verdi', zaman_asimi: 'ngspice zaman aşımına uğradı',
+  kurulu_degil: 'ngspice sunucuda kurulu değil (denetim yapılmadı)',
+};
+
+/** Web'de netlisti .cir dosyası olarak indirir (telefonda metin seçilip kopyalanabilir). */
+function downloadSpice(text: string) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = 'devre.cir';
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+/** SPICE metni, uyarılar, ngspice sonucu ve malzeme listesi. "VARSAYILAN" değerler okunamamıştır, uydurulmamıştır. */
+function NetlistView({ data, imageWidth, imageSize }: { data: NetlistResponse; imageWidth: number; imageSize: [number, number] }) {
+  const [w, h] = imageSize;
+  return (
+    <View>
+      <Image source={{ uri: `data:image/jpeg;base64,${data.gorsel_jpeg_base64}` }}
+        style={{ width: imageWidth, height: (imageWidth * h) / w }} resizeMode="contain" />
+      <Text style={[styles.status, data.ngspice.durum !== 'basarili' && styles.error]}>
+        {SPICE_STATUS[data.ngspice.durum] ?? data.ngspice.durum}
+      </Text>
+      {data.uyarilar.map((u) => <Text key={u} style={styles.error}>Uyarı: {u}</Text>)}
+      <Text style={styles.subtitle}>SPICE netlist</Text>
+      {Platform.OS === 'web' && <View style={styles.row}><Button title="İndir (.cir)" onPress={() => downloadSpice(data.spice)} small /></View>}
+      <Text selectable style={styles.code}>{data.spice}</Text>
+      <Text style={styles.subtitle}>Malzeme listesi</Text>
+      {data.malzeme.map((row) => (
+        <View key={row.ad} style={styles.countRow}>
+          <Text style={styles.valueName}>{row.ad} ({row.sinif})</Text>
+          <Text style={[styles.count, row.deger_kaynagi === 'varsayilan' && styles.error]}>
+            {row.deger_kaynagi === 'varsayilan' ? 'okunamadı' : row.deger || '—'}
+          </Text>
+        </View>
+      ))}
+      {data.atlananlar.length > 0 && (
+        <Text style={styles.label}>Simülasyona girmeyen: {data.atlananlar.map((a) => a.sinif).join(', ')}</Text>
+      )}
+    </View>
+  );
+}
+
 function Button(props: { title: string; onPress: () => void; disabled?: boolean; small?: boolean }) {
   return (
     <Pressable onPress={props.onPress} disabled={props.disabled}
@@ -226,6 +297,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#fff' },
   content: { padding: PADDING, paddingTop: 48, gap: 12 },
   title: { fontSize: 22, fontWeight: '700' },
+  code: { fontFamily: Platform.OS === 'web' ? 'monospace' : undefined, fontSize: 12, backgroundColor: '#f6f8fa', padding: 8 },
   subtitle: { fontSize: 17, fontWeight: '600', marginTop: 12, marginBottom: 4 },
   label: { color: '#555' },
   row: { flexDirection: 'row', gap: 8 },

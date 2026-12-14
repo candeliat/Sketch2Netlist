@@ -1,0 +1,177 @@
+"""Aşama 7 — Uç rolleri (katman 1: bizim kurallarımız ve klasik görüntü işleme).
+
+Hazır tel kodunun uç adları (pin0, pin1...) sabit konumlardır, rol taşımaz. Burada her düğümün elemana gerçekte nereden
+değdiğine (o düğümün tellerinden kutuya en yakın uç) bakılır ve yön modelinin açısıyla rol verilir.
+Her rol, nasıl bulunduğunu da taşır ("yon", "ok", "isaret", "varsayilan"): raporda ölçülenle varsayılan ayrılsın diye.
+MLEE-LTSPICE'tan yalnız fikir alındı (baz çubuğu, emetör oku, +/− işareti); kod yazılmadı, alınmadı.
+"""
+import math
+
+import cv2
+import numpy as np
+
+from src import orientation
+
+TWO_TERMINAL_ROLES = {"diode": ("anot", "katot"), "diode.light_emitting": ("anot", "katot"),
+                      "capacitor.polarized": ("arti", "eksi"), "voltage.dc": ("arti", "eksi"),
+                      "voltage.battery": ("arti", "eksi"), "voltage.ac": ("arti", "eksi")}
+# Ok başı ölçümü: merkez-uç doğrusunun DIŞ yarısında (orta noktadan uca) bu genişlikte (kutu kısa kenarının oranı) şerit.
+# Neden dış yarı: iç yarıda baz çubuğu iki uca da aynı mürekkebi ekliyor ve farkı siliyor (d23_C271 TIP32C: tam şeritte
+# oran 1,13, dış yarıda 2,0; ok olan uç doğru bulundu).
+ARROW_BAND_RATIO = 0.25
+# Emetör, ok puanı diğer uçtan en az bu kat büyükse "ok" yöntemiyle seçilir; değilse temel duruş varsayılır.
+# Neden 1,2: dolu ok başı şeritteki mürekkebi belirgin artırır; %20'den küçük farklar çizim gürültüsü sayıldı.
+ARROW_MIN_RATIO = 1.2
+# "+" işareti araması: giriş ucunun hizasında, elemanın içine doğru bu aralıkta (kutu genişliğinin oranı) pencere.
+SIGN_WINDOW = (0.08, 0.40)
+# Dikey çizgi sayılması için en az uzunluk (pencere yüksekliğinin oranı). Neden: "+"nın dikey kolu, "−"de yok.
+SIGN_MIN_VERTICAL = 0.25
+
+
+def center(box):
+    """Kutunun merkezi."""
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def point_box_distance(point, box):
+    """Noktanın kutuya uzaklığı (içindeyse 0)."""
+    dx = max(box[0] - point[0], 0, point[0] - box[2])
+    dy = max(box[1] - point[1], 0, point[1] - box[3])
+    return math.hypot(dx, dy)
+
+
+def attachment_points(nets, element, box):
+    """Elemanın bağlı olduğu her düğüm için temas noktası: {düğüm: (x, y)}.
+
+    Temas noktası, o düğümün tellerinin kutuya en yakın ucu; tel yoksa hazır kodun uç konumu.
+    """
+    points = {}
+    for end in nets["uclar"]:
+        if end["eleman"] != element or end["dugum"] is None:
+            continue
+        node = end["dugum"]
+        ends = [p for wire, wnode in zip(nets["teller"], nets["tel_dugum"]) if wnode == node for p in wire]
+        best = min(ends, key=lambda p: point_box_distance(p, box), default=(end["x"], end["y"]))
+        points.setdefault(node, (float(best[0]), float(best[1])))
+    return points
+
+
+def facing(points, box, direction):
+    """Düğümleri, temas noktasının merkezden verilen yöne ne kadar baktığına göre sıralar (en çok bakan önce)."""
+    cx, cy = center(box)
+
+    def score(item):
+        x, y = item[1]
+        norm = math.hypot(x - cx, y - cy) or 1.0
+        return ((x - cx) * direction[0] + (y - cy) * direction[1]) / norm
+    return [node for node, _ in sorted(points.items(), key=score, reverse=True)]
+
+
+def two_terminal_roles(cls, points, box, angle):
+    """Kutuplu iki uçlu eleman: {rol: (düğüm, yöntem)}. Birinci uç (anot/+) yön modelinin gösterdiği yandaki düğüm."""
+    first, second = TWO_TERMINAL_ROLES[cls]
+    method = "yon" if angle is not None else "varsayilan"
+    order = facing(points, box, orientation.first_direction(angle if angle is not None else 0))
+    roles = {}
+    if order:
+        roles[first] = (order[0], method)
+    if len(order) > 1:
+        roles[second] = (order[-1], method)
+    return roles
+
+
+def band_ink(ink, start, end, width):
+    """İki nokta arasındaki doğrunun çevresinde, verilen genişlikteki şeritteki mürekkep piksel sayısı."""
+    band = np.zeros(ink.shape, np.uint8)
+    cv2.line(band, tuple(int(v) for v in start), tuple(int(v) for v in end), 1, max(1, int(width)))
+    return int(((band > 0) & ink).sum())
+
+
+def rotate_vector(vector, angle):
+    """Görüntü koordinatlarında (y aşağı) vektörü saat yönünün tersine döndürür."""
+    theta = math.radians(angle)
+    x, y = vector
+    return x * math.cos(theta) + y * math.sin(theta), -x * math.sin(theta) + y * math.cos(theta)
+
+
+def transistor_roles(points, box, angle, ink):
+    """Transistör: baz yön modelinden; emetör ok başından (daha çok mürekkep), belirsizse temel duruş (emetör sağ alt)."""
+    angle_used = angle if angle is not None else 0
+    order = facing(points, box, orientation.first_direction(angle_used))
+    method = "yon" if angle is not None else "varsayilan"
+    if len(order) < 3:
+        return {"baz": (order[0], method)} if order else {}
+    base, rest = order[0], order[1:3]
+    c = center(box)
+    width = ARROW_BAND_RATIO * min(box[2] - box[0], box[3] - box[1])
+    outer = {n: ((c[0] + points[n][0]) / 2, (c[1] + points[n][1]) / 2) for n in rest}
+    scores = {n: band_ink(ink, outer[n], points[n], width) for n in rest} if ink is not None else {}
+    low, high = sorted(rest, key=lambda n: scores.get(n, 0))
+    if scores and scores[high] >= ARROW_MIN_RATIO * max(scores[low], 1):
+        emitter, e_method = high, "ok"
+    else:
+        emitter = facing({n: points[n] for n in rest}, box, rotate_vector((1, 1), angle_used))[0]
+        e_method = "varsayilan"
+    collector = rest[0] if rest[1] == emitter else rest[1]
+    return {"baz": (base, method), "emetor": (emitter, e_method), "kollektor": (collector, e_method)}
+
+
+def has_vertical_stroke(ink, box, point, inward):
+    """Giriş ucunun hizasında, elemanın içine doğru pencerede dikey çizgi ("+" işaretinin dikey kolu) var mı?"""
+    w, h = box[2] - box[0], box[3] - box[1]
+    near, far = SIGN_WINDOW
+    cx = point[0] + inward[0] * w * (near + far) / 2
+    cy = point[1] + inward[1] * h * (near + far) / 2
+    half = max(2, int(min(w, h) * (far - near) / 2))
+    x1, y1 = int(max(0, cx - half)), int(max(0, cy - half))
+    window = ink[y1:int(cy + half), x1:int(cx + half)].astype(np.uint8)
+    if window.size == 0:
+        return False
+    length = max(2, int(window.shape[0] * SIGN_MIN_VERTICAL))
+    return bool(cv2.morphologyEx(window, cv2.MORPH_OPEN, np.ones((length, 1), np.uint8)).any())
+
+
+def opamp_roles(points, box, angle, ink):
+    """Op-amp: çıkış birinci uca karşı yanda; girişler birinci uç yanındaki iki düğüm; "+" dikey çizgiden, yoksa varsayılan.
+
+    Varsayılan (temel duruşta): üstteki giriş "−", alttaki "+". Besleme uçları (üst/alt) girişlerden ayrılmaz; bilinen sınır.
+    """
+    angle_used = angle if angle is not None else 0
+    method = "yon" if angle is not None else "varsayilan"
+    inward = orientation.first_direction(angle_used)
+    order = facing(points, box, inward)
+    if len(order) < 3:
+        return {}
+    output, inputs = order[-1], order[:2]
+    roles = {"cikis": (output, method)}
+    inward_vec = (-inward[0], -inward[1])
+    signs = {n: has_vertical_stroke(ink, box, points[n], inward_vec) for n in inputs} if ink is not None else {}
+    if sum(signs.values()) == 1:
+        plus = next(n for n in inputs if signs[n])
+        roles["arti"], roles["eksi"] = (plus, "isaret"), (inputs[0] if inputs[1] == plus else inputs[1], "isaret")
+    else:
+        top = facing({n: points[n] for n in inputs}, box, rotate_vector((0, -1), angle_used))[0]
+        roles["eksi"], roles["arti"] = (top, "varsayilan"), (inputs[0] if inputs[1] == top else inputs[1], "varsayilan")
+    return roles
+
+
+def assign_roles(detections, nets, angles, ink=None):
+    """Bütün elemanlar için uç rolleri: {tespit sırası: {rol: (düğüm, yöntem)}}.
+
+    Girdi: tespitler, wires.extract_nets çıktısı, {sıra: (açı, güven)} (orientation.predict_angles), ikili mürekkep maskesi
+    (bool; ok ve işaret ölçümü için, yoksa bu ölçümler varsayılana düşer). Kutupsuz elemanlarda roller "u1", "u2"...
+    """
+    out = {}
+    for index, det in enumerate(detections):
+        points = attachment_points(nets, index, det["kutu"])
+        angle = angles.get(index, (None, 0))[0]
+        cls = det["sinif"]
+        if cls in TWO_TERMINAL_ROLES:
+            out[index] = two_terminal_roles(cls, points, det["kutu"], angle)
+        elif cls in ("transistor.bjt", "transistor.fet"):
+            out[index] = transistor_roles(points, det["kutu"], angle, ink)
+        elif cls == "operational_amplifier":
+            out[index] = opamp_roles(points, det["kutu"], angle, ink)
+        else:
+            out[index] = {f"u{k}": (node, "kutupsuz") for k, node in enumerate(sorted(points), 1)}
+    return out
