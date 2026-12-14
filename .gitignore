@@ -50,3 +50,6 @@ outputs/kaggle5_ocr/asama5/*_kutular.csv
 outputs/**/*.npz
 outputs/kaggle7_ocr_aday/asama5c/okuma_*.csv
 outputs/kaggle7_ocr_aday/asama5c/*_kutular.csv
+
+# İnce ayarlı OCR modeli (~76 MB, Kaggle 6 çıktısı; repoya girmez)
+/models/ocr_ince_ayar/

@@ -3,6 +3,7 @@
 Akış: text kutusunu kırp → OCR ile oku → metni normalleştir → elektriksel değere çevir → en yakın uygun elemana ata.
 """
 import os
+from pathlib import Path
 import re
 
 import cv2
@@ -15,8 +16,10 @@ CROP_PAD_RATIO = 0.0
 TALL_RATIO = 1.5
 # Neden bu model: PP-OCRv6'nın varsayılan tanıma modeli; karakter listesinde Ω ve µ var (EasyOCR'ınkinde yok).
 PADDLE_MODEL = "PP-OCRv6_medium_rec"
-# İnce ayarlanmış modelin klasörü (inference.json/.pdiparams/.yml). Boşsa resmî model kullanılır.
-PADDLE_MODEL_DIR = os.environ.get("OCR_MODEL_DIR") or None
+# İnce ayarlanmış modelin klasörü (inference.json/.pdiparams/.yml; Kaggle 6 çıktısı). Klasör yoksa resmî model kullanılır.
+# Neden varsayılan ince ayar: testte (YOLO kutusu) doğru değer 0,581 → 0,820 (Aşama 5c, Kaggle 7).
+FINE_TUNED_DIR = Path(__file__).resolve().parents[1] / "models" / "ocr_ince_ayar"
+PADDLE_MODEL_DIR = os.environ.get("OCR_MODEL_DIR") or (str(FINE_TUNED_DIR) if (FINE_TUNED_DIR / "inference.pdiparams").exists() else None)
 BATCH_SIZE = 32
 
 # Aynı görünen Unicode karakterleri tek biçime indirir (Ohm işareti → Yunanca omega, Yunanca mü → mikro işareti).
@@ -76,8 +79,9 @@ TIE_WEIGHT = 1e-3
 # Aday olmayan çiftin bedeli. Neden sonlu: linear_sum_assignment sonsuz bedelle her durumda çalışmıyor.
 FORBIDDEN_COST = 1e12
 # Bağlamlı çözmede pay (log olasılık): elemana uyan aday en olası okumadan en çok bu kadar düşükse seçilir. 0 = kapalı.
-# Değer doğrulama çizerlerinde seçilir (ocr_eval "baglam" adımı); test bir kez ölçülür.
-CONTEXT_MARGIN = float(os.environ.get("OCR_CONTEXT_MARGIN", 0))
+# Neden 3: doğrulamada ince ayarlı modelle doğru değer 0,930 → 0,944, yanlış 0,041 → 0,039 (5'te yanlış arttı). Testte bir kez:
+# doğru +1,4 puan, yanlış +0,3 puan (küçük ve karışık katkı; Aşama 5c). Kapatmak için OCR_CONTEXT_MARGIN=0.
+CONTEXT_MARGIN = float(os.environ.get("OCR_CONTEXT_MARGIN", 3))
 # Yazı elemandan en fazla bu kadar uzakta olabilir (elemanın uzun kenarının katı). Neden: uzak yazı başka bir şeye aittir.
 MAX_MATCH_DISTANCE = 1.5
 
@@ -112,10 +116,26 @@ def load_paddle(device="cpu", model_dir=PADDLE_MODEL_DIR):
     return TextRecognition(model_name=PADDLE_MODEL, model_dir=model_dir, device=device, enable_mkldnn=False)
 
 
+def flush_denormals():
+    """İşlemcide alt normal (sıfıra çok yakın) sayıları sıfır sayar (flush-to-zero), varsa PyTorch üzerinden.
+
+    Neden: ince ayarlı model işlemcide resmî modelden ~3 kat yavaştı; aynı grafik farklı ağırlıklarla yavaşladığı için neden
+    alt normal sayılarla hesap. Açınca 12 kırpıntı 22 sn → 2,9 sn, okumalar ve güvenler birebir aynı (14.12.2026 ölçümü).
+    Ayar iş parçacığına özgü; sunucu istekleri ayrı iş parçacıklarında çalıştığı için her okumada çağrılır.
+    Torch yoksa (Kaggle'daki ayrı Paddle ortamı) hiçbir şey yapmaz; GPU'da etkisi yok.
+    """
+    try:
+        import torch
+    except ImportError:
+        return
+    torch.set_flush_denormal(True)
+
+
 def read_paddle(model, crops):
     """Kırpıntıları PaddleOCR ile okur. Çıktı: [(metin, güven)], girdiyle aynı sırada."""
     if not crops:
         return []
+    flush_denormals()
     return [(r["rec_text"], float(r["rec_score"])) for r in model.predict(crops, batch_size=BATCH_SIZE)]
 
 
@@ -367,14 +387,25 @@ def format_value(value, class_name):
     return f"{number:.4g} {unit}"
 
 
-def read_texts(model, image_bgr, detections):
-    """Tespitlerdeki text kutularını PaddleOCR ile okur. Çıktı: [{"kutu", "metin", "guven"}]."""
+def read_texts(model, image_bgr, detections, margin=CONTEXT_MARGIN):
+    """Tespitlerdeki text kutularını PaddleOCR ile okur. Çıktı: [{"kutu", "metin", "guven"}].
+
+    margin > 0 ise yakındaki elemana uymayan okumalar bağlamlı çözülür (decode_in_context); olasılık tablosu seçilen yönün
+    okumasından alınır (değerlendirmedeki chosen_angle ile aynı kural).
+    """
     boxes = [d["kutu"] for d in detections if d["sinif"] == "text"]
     views = [rotations(crop_text(image_bgr, box)) for box in boxes]
-    flat = iter(read_paddle(model, [crop for view in views for crop in view.values()]))
+    crops = [crop for view in views for crop in view.values()]
+    flat = iter(read_paddle_topk(model, crops) if margin > 0 else [(*r, None, None) for r in read_paddle(model, crops)])
+    components = [d for d in detections if d["sinif"] not in NOT_COMPONENTS]
+    characters = paddle_characters(model) if margin > 0 and crops else None
     texts = []
     for box, view in zip(boxes, views):
-        text, confidence = pick_rotation({angle: next(flat) for angle in view})
+        results = {angle: next(flat) for angle in view}
+        text, confidence = pick_rotation({angle: r[:2] for angle, r in results.items()})
+        if margin > 0:
+            angle = next(a for a, r in results.items() if r[:2] == (text, confidence))
+            text = decode_in_context(text, results[angle][2:], characters, nearby_classes(box, components), margin)
         texts.append({"kutu": box, "metin": text, "guven": round(confidence, 3)})
     return texts
 
