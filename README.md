@@ -3,7 +3,8 @@
 Kağıda elle çizilmiş elektrik devre şemalarının fotoğraflarını dijitalleştiren bir **Sayısal Görüntü İşleme** dönem projesi.
 Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısını (netlist) çıkarmak.
 
-> **Durum: geliştirme sürüyor.** Eleman tespiti ve ön işleme çalışıyor. Değer okuma, bağlantı çıkarma ve netlist üretimi henüz yazılmadı.
+> **Durum: geliştirme sürüyor.** Eleman tespiti, ön işleme, değer okuma ve bağlantı çıkarma çalışıyor. SPICE netlist üretimi
+> (Aşama 7) yazıldı, uçtan uca ölçümü sürüyor.
 
 ![Eleman tespiti](docs/gorseller/tespit.jpg)
 
@@ -16,9 +17,11 @@ Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısı
 | Klasik görüntü işleme | Perspektif ve gölge düzeltme, eşikleme, morfoloji | ✅ |
 | Eğittiğimiz model | YOLO26s ile 22 sınıfta eleman tespiti | ✅ |
 | Hazır sistem | OCR ile değer okuma (PaddleOCR) | ✅ |
-| Klasik görüntü işleme | Kablo bağlantılarını çıkarma, netlist | ⏳ |
+| Klasik görüntü işleme | Kablo bağlantılarını çıkarma (düğümler) | ✅ |
+| Eğittiğimiz model + kurallar | Eleman yönü ve uç rolleri, SPICE netlist | ⏳ |
 
-Arayüz: React Native / Expo mobil uygulaması + FastAPI sunucusu (iskelet hazır, telefonda henüz denenmedi). Streamlit arayüzü planlanıyor.
+Arayüz: React Native / Expo uygulaması (web sürümünde denendi) + FastAPI sunucusu. Sekmeler: Elemanlar, Değerler, Bağlantılar,
+Netlist (SPICE metni, `.cir` indirme, malzeme listesi, ngspice kuruluysa çalışma noktası denetimi).
 
 ## Sonuçlar
 
@@ -94,6 +97,9 @@ from src.preprocessing import preprocess
 image, ink = preprocess(cv2.imread("devre.jpg"), out_dir="outputs/deneme")
 ```
 
+Üretilen `.cir` dosyası ngspice'ta (`ngspice -b devre.cir`) ya da LTspice'ta (File → Open, netlist olarak) çalıştırılabilir.
+Okunamayan değerler `.param ... ; VARSAYILAN` satırlarıyla işaretlenir; uydurulmuş değer değildir, elle düzeltilmelidir.
+
 Sunucu ve mobil uygulama: [`docs/MOBIL_REHBERI.md`](docs/MOBIL_REHBERI.md)
 
 Eğitimi Kaggle'da tekrarlamak: [`docs/KAGGLE_REHBERI.md`](docs/KAGGLE_REHBERI.md). Önce her `kaggle/*/kernel-metadata.example.json`
@@ -103,7 +109,7 @@ dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı 
 
 | Klasör | İçerik |
 |---|---|
-| `src/` | Ön işleme, eşikleme karşılaştırması, tespit |
+| `src/` | Ön işleme, tespit, OCR, teller (`wires.py`), yön (`orientation.py`), uç rolleri (`roles.py`), SPICE (`netlist.py`) |
 | `server/` | Mobil uygulamanın konuştuğu FastAPI sunucusu |
 | `mobile/` | Expo uygulaması |
 | `notebooks/`, `kaggle/` | Veri hazırlama, eğitim ve karşılaştırma not defterleri |

@@ -11,6 +11,11 @@ kullanıcı her komutu onaylıyor.
 | `notebooks/kaggle_3_egitim_1280.ipynb` (deney, 1280) | `kaggle-3-egitim-1280` | GPU T4, Internet açık | kaggle-1 çıktısı |
 | `notebooks/kaggle_4_esikleme.ipynb` (Aşama 3, eşikleme karşılaştırması) | `kaggle-4-esikleme` | CPU, Internet açık | kaggle-1 çıktısı |
 | `notebooks/kaggle_5_ocr.ipynb` (Aşama 5, OCR okumaları) | `kaggle-5-ocr` | GPU T4, Internet açık | kaggle-1 ve kaggle-3 çıktıları |
+| `notebooks/kaggle_6_ocr_egitim.ipynb` (Aşama 5b, OCR ince ayarı) | `kaggle-6-ocr-egitim` | GPU T4, Internet açık | kaggle-1 çıktısı |
+| `notebooks/kaggle_7_ocr_aday.ipynb` (Aşama 5c, ince ayarlı OCR ölçümü) | `kaggle-7-ocr-aday` | GPU T4, Internet açık | kaggle-1, kaggle-3, kaggle-6 çıktıları |
+| `notebooks/kaggle_8_tel.ipynb` (Aşama 6, tel bağlantıları) | `kaggle-8-tel` | CPU, Internet açık | kaggle-1 ve kaggle-3 çıktıları |
+| `notebooks/kaggle_9_yon.ipynb` (Aşama 7, eleman yön modeli) | `kaggle-9-yon` | GPU T4, Internet açık | kaggle-1 çıktısı |
+| `notebooks/kaggle_10_netlist.ipynb` (Aşama 7, uçtan uca netlist + ngspice) | `kaggle-10-netlist` | CPU, Internet açık | kaggle-1, kaggle-3, kaggle-7 ve (varsa) kaggle-9 çıktıları |
 
 `kaggle/<klasör>/kernel-metadata.json` dosyaları bu ayarları tutar; `code_file` doğrudan `notebooks/` altındaki dosyayı gösterir.
 
@@ -38,3 +43,8 @@ kullanıcı her komutu onaylıyor.
 2. Sağ panel **Session options**: Accelerator (kaggle-1: **None**, kaggle-2/3: **GPU T4 x2**), **Internet: On**.
 3. kaggle-2/3 için: **Input → + Add Input → Notebooks → Your Work → kaggle_1_veri_hazirlama**.
 4. **Save Version → Save & Run All (Commit)**. Bitince Output sekmesinden çıktıları indirin.
+
+## Not defteri üreteçleri
+kaggle-8, 9 ve 10 elle düzenlenmez: `python kaggle/<klasör>/olustur.py` güncel `src/` dosyalarını not defterine gömer.
+`--deneme` ile küçük bir sürüm üretilir (birkaç görüntü, 1 dönem); önce bu çalıştırılıp hata olmadığı görülür.
+kaggle-10, kernel-metadata'da kaggle-9 girdisi yoksa yön modelisiz çalışır (roller varsayılan; karşılaştırma ölçümü).

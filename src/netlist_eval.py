@@ -46,7 +46,7 @@ def texts_by_image(folder, source, names):
 def run_one(image, dets, prepared, model, texts):
     """Tek görüntü × kutu kaynağı için zincir. Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
     start = time.time()
-    angles = orientation.predict_angles(model, image, dets)
+    angles = orientation.predict_angles(model, image, dets) if model is not None else {}
     nets = wires.extract_nets(image, dets, prepared=prepared)
     role_map = roles.assign_roles(dets, nets, angles, prepared < 128)
     result = netlist.build(dets, nets, role_map, texts)
@@ -61,7 +61,10 @@ def build_all():
     _, meta = ocr_eval.read_manifest()
     mapping = json.loads(meta.read("class_mapping.json"))
     detected = json.loads((OUT / "yolo_kutular.json").read_text(encoding="utf-8"))
-    model = orientation.load_model(next(INPUT.rglob("yon/egitim/weights/best.pt")))
+    # Yön modeli yoksa (Kaggle 9 girdisi eklenmemiş) roller temel duruşla varsayılır: karşılaştırma (ablasyon) ölçümü.
+    weights = next(INPUT.rglob("yon/egitim/weights/best.pt"), None)
+    model = orientation.load_model(weights) if weights else None
+    print("yön modeli:", weights or "YOK (roller varsayılan)", flush=True)
     images = pd.read_csv(OUT / "goruntuler.csv")
     texts = {s: texts_by_image(k7_folder(), s, set(images.yolo_name)) for s in ("gercek", "yolo")}
     ocr_eval.DATA, records = wires_eval.DATA, {}
