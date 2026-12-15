@@ -87,8 +87,8 @@ def check_spice(spice_text):
         except subprocess.TimeoutExpired:
             return {"durum": "zaman_asimi", "gunluk": ""}
     log = done.stdout + done.stderr
-    has_error = done.returncode != 0 or any(w in log.lower() for w in ("error", "singular", "no dc path"))
-    return {"durum": "hatali" if has_error else "basarili", "gunluk": log[-3000:]}
+    result = netlist.classify_log(log, done.returncode)
+    return {"durum": "basarili" if result == "basarili" else "hatali", "hata_turu": result, "gunluk": log[-3000:]}
 
 
 async def read_image(file):

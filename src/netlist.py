@@ -32,6 +32,10 @@ PART_SEARCH_DISTANCE = 1.5
 # Varsayılan modeller (ad → satır). Neden genel modeller: parça adı çoğu şemada yok; çalışma noktası için yeterli.
 MODELS = {"DMOD": ".model DMOD D", "QNPN": ".model QNPN NPN(BF=100)", "QPNP": ".model QPNP PNP(BF=100)",
           "NMOD": ".model NMOD NMOS(LEVEL=1 VTO=2 KP=0.1)"}
+# ngspice günlüğündeki hata türleri (sırayla aranır; ilk uyan yazılır). "error = 7" hariç: MOS model tablosunun olağan çıktısı.
+NGSPICE_ERRORS = (("bos_devre", r"pl_dvecs != null"), ("kisa_devre", r"shorted vcvs"), ("tekil_matris", r"singular matrix"),
+                  ("dc_yolu_yok", r"no dc path"), ("zaman_adimi", r"timestep too small"),
+                  ("yakinsamadi", r"iteration limit|no convergence"), ("sozdizimi", r"error(?! = \d)|unknown|unrecognized|syntax"))
 # İdeal op-amp: girişler arası farkı 1e5 kazançla çıkışa veren bağımlı kaynak (besleme uçları yok sayılır).
 OPAMP_SUBCKT = (".subckt OPAMP arti eksi cikis", "E1 cikis 0 arti eksi 1e5", ".ends OPAMP")
 
@@ -70,6 +74,15 @@ def transistor_type(texts, box):
     return "npn" if any(PART_RE.match(p) for p in parts) else None
 
 
+def classify_log(text, returncode):
+    """ngspice günlüğünden sonuç: "basarili" ya da hata türü. "singular" uyarısı da hatadır: tablo basılsa bile akımlar anlamsız çıkıyor."""
+    lowered = text.lower()
+    for name, pattern in NGSPICE_ERRORS:
+        if re.search(pattern, lowered):
+            return name
+    return "basarili" if returncode == 0 else "diger"
+
+
 def node_names(nets, detections, roles):
     """Düğüm numarası → SPICE adı. Toprağa bağlı düğümler "0"; toprak yoksa ilk kaynağın − ucu. Çıktı: (sözlük, uyarılar)."""
     nodes = nets["dugumler"]
@@ -80,8 +93,10 @@ def node_names(nets, detections, roles):
         if sources:
             ground = {roles[sources[0]]["eksi"][0]}
             warnings.append("Şemada toprak bulunamadı; ilk kaynağın − ucu 0 düğümü seçildi.")
-        else:
-            warnings.append("Şemada toprak ve kaynak yok; 0 düğümü yok (simülasyon çalışmayabilir).")
+        elif nodes:
+            # Neden en kalabalık düğüm: SPICE 0 düğümü olmadan çözemez; ortak hat genelde en çok elemana değen düğümdür.
+            ground = {max(sorted(nodes, key=str), key=lambda n: len(nodes[n]))}
+            warnings.append("Şemada toprak ya da bağlantısı tam bir kaynak bulunamadı; en çok elemanın bağlı olduğu düğüm 0 seçildi.")
     names, counter = {}, 0
     for node in sorted(nodes, key=str):
         if node in ground:

@@ -7,7 +7,6 @@ Ayarlar doğrulamada seçilir; test yalnız raporlanır.
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -22,10 +21,9 @@ OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
 INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
 NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
-# ngspice günlüğündeki hata türleri (sırayla aranır; ilk uyan yazılır).
-NGSPICE_ERRORS = (("tekil_matris", r"singular matrix"), ("dc_yolu_yok", r"no dc path|floating"),
-                  ("zaman_adimi", r"timestep too small"), ("yakinsamadi", r"iteration limit|convergence"),
-                  ("sozdizimi", r"error|unknown|unrecognized|syntax"))
+# Boşta düğüm deneyi: her düğümden 0'a 1 TΩ. Neden: kopuk tel yüzünden çözülemeyen devreleri diğer hatalardan ayırır;
+# direnç gerçek akımları değiştirmeyecek kadar büyük. Yalnız ölçümde kullanılır, kullanıcıya verilen netliste yazılmaz.
+RSHUNT_LINE = ".options rshunt=1e12"
 
 
 def k7_folder():
@@ -43,17 +41,27 @@ def texts_by_image(folder, source, names):
             for name, g in frame.groupby("goruntu")}
 
 
-def run_one(image, dets, prepared, model, texts):
-    """Tek görüntü × kutu kaynağı için zincir. Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
+def run_one(image, dets, prepared, angles, nets, texts):
+    """Tek görüntü × kutu kaynağı için roller ve netlist (angles={} → yönsüz karşılaştırma). Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
     start = time.time()
-    angles = orientation.predict_angles(model, image, dets) if model is not None else {}
-    nets = wires.extract_nets(image, dets, prepared=prepared)
     role_map = roles.assign_roles(dets, nets, angles, prepared < 128)
     result = netlist.build(dets, nets, role_map, texts)
     record = {"tespitler": dets, "dugumler": {str(k): v for k, v in nets["dugumler"].items()},
               "acilar": {str(k): v for k, v in angles.items()}, "elemanlar": result["elemanlar"],
               "atlananlar": result["atlananlar"], "uyarilar": result["uyarilar"], "sure": round(time.time() - start, 2)}
     return record, result["spice"]
+
+
+def run_variants(image, dets, prepared, model, texts):
+    """Aynı teller üzerinde yön modelli ("") ve modelsiz ("-yonsuz") netlist: fark yalnız modelden gelsin. Çıktı: {ek: (kayıt, spice)}."""
+    try:
+        nets = wires.extract_nets(image, dets, prepared=prepared)
+        options = {"-yonsuz": {}}
+        if model is not None:
+            options[""] = orientation.predict_angles(model, image, dets)
+        return {name: run_one(image, dets, prepared, angles, nets, texts) for name, angles in options.items()}
+    except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
+        return {name: ({"hata": repr(error)[:300]}, None) for name in ("", "-yonsuz")}
 
 
 def build_all():
@@ -73,38 +81,34 @@ def build_all():
         image = ocr_eval.load_image(row)
         prepared = wires.wire_input(image)
         for source, dets in (("gercek", wires_eval.truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name])):
-            try:
-                record, spice = run_one(image, dets, prepared, model, texts[source].get(row.yolo_name, []))
-            except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
-                record, spice = {"hata": repr(error)[:300]}, None
-            records[f"{row.yolo_name}|{source}"] = record
-            if spice:
-                (CIR / f"{row.yolo_name}_{source}.cir").write_text(spice, encoding="utf-8")
+            for variant, (record, spice) in run_variants(image, dets, prepared, model, texts[source].get(row.yolo_name, [])).items():
+                records[f"{row.yolo_name}|{source}{variant}"] = record
+                if spice:
+                    (CIR / f"{row.yolo_name}_{source}{variant}.cir").write_text(spice, encoding="utf-8")
         print(row.yolo_name, "tamam", flush=True)
     (OUT / "netlist.json").write_text(json.dumps(records), encoding="utf-8")
 
 
-def classify_log(text, returncode):
-    """ngspice günlüğünden sonuç: "basarili" ya da hata türü."""
-    lowered = text.lower()
-    for name, pattern in NGSPICE_ERRORS:
-        if re.search(pattern, lowered):
-            return name
-    return "basarili" if returncode == 0 else "diger"
+def simulate(path):
+    """Tek .cir dosyasını ngspice ile çözer. Çıktı: (sonuç adı, günlük)."""
+    try:
+        done = subprocess.run(["ngspice", "-b", str(path)], capture_output=True, text=True, timeout=NGSPICE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "zaman_asimi", "zaman aşımı"
+    log = done.stdout + done.stderr
+    return netlist.classify_log(log, done.returncode), log
 
 
 def run_ngspice():
     """Her .cir dosyasında ngspice çalışma noktası analizi. Çıktı: ngspice_sonuclari.csv ve günlükler (cir/*.log)."""
     rows = []
     for path in sorted(CIR.glob("*.cir")):
-        try:
-            done = subprocess.run(["ngspice", "-b", str(path)], capture_output=True, text=True, timeout=NGSPICE_TIMEOUT)
-            log, code = done.stdout + done.stderr, done.returncode
-        except subprocess.TimeoutExpired:
-            log, code = "zaman aşımı", -1
+        result, log = simulate(path)
+        shunted = path.with_suffix(".rshunt")
+        shunted.write_text(path.read_text(encoding="utf-8").replace("\n.op\n", f"\n{RSHUNT_LINE}\n.op\n"), encoding="utf-8")
         path.with_suffix(".log").write_text(log, encoding="utf-8")
         name, source = path.stem.rsplit("_", 1)
-        rows.append({"goruntu": name, "kaynak": source, "sonuc": "zaman_asimi" if code == -1 else classify_log(log, code)})
+        rows.append({"goruntu": name, "kaynak": source, "sonuc": result, "sonuc_rshunt": simulate(shunted)[0]})
     table = pd.DataFrame(rows)
     table.to_csv(OUT / "ngspice_sonuclari.csv", index=False)
     print(table.groupby(["kaynak", "sonuc"]).size().to_string())
@@ -123,7 +127,8 @@ def image_row(name, record, reference, row, ngspice):
             "rol_olculen": sum(m in ("yon", "ok", "isaret") for m in methods), "rol_varsayilan": methods.count("varsayilan"),
             "transistor": sum(e["sinif"] == "transistor.bjt" for e in elements),
             "tip_parca_adi": sum(e.get("tip_kaynagi") == "parca_adi" for e in elements),
-            "toprak_yok": int(any("toprak" in w for w in record["uyarilar"])), "ngspice": ngspice}
+            "toprak_yok": int(any("toprak" in w for w in record["uyarilar"])), "ngspice": ngspice.get("sonuc", "yok"),
+            "ngspice_rshunt": ngspice.get("sonuc_rshunt", "yok")}
 
 
 def score(folder=OUT):
@@ -132,13 +137,13 @@ def score(folder=OUT):
     records = json.loads((folder / "netlist.json").read_text(encoding="utf-8"))
     references = json.loads((folder / "referans.json").read_text(encoding="utf-8"))
     images = pd.read_csv(folder / "goruntuler.csv").set_index("yolo_name")
-    spice = pd.read_csv(folder / "ngspice_sonuclari.csv").set_index(["goruntu", "kaynak"]).sonuc.to_dict()
+    spice = pd.read_csv(folder / "ngspice_sonuclari.csv").set_index(["goruntu", "kaynak"]).to_dict("index")
     rows = []
     for key, record in records.items():
         name, source = key.split("|")
         base = {"goruntu": name, "split": images.loc[name].split, "kaynak": source, "hata": record.get("hata", "")}
         if "hata" not in record:
-            base.update(image_row(name, record, references[name], images.loc[name], spice.get((name, source), "yok")))
+            base.update(image_row(name, record, references[name], images.loc[name], spice.get((name, source), {})))
         rows.append(base)
     table = pd.DataFrame(rows)
     table.to_csv(folder / "netlist_puanlar.csv", index=False)
@@ -153,6 +158,7 @@ def summarize(table, folder):
         rows.append({"split": split, "kaynak": source, "goruntu": len(g), "hata": int((g.hata.fillna("") != "").sum()),
                      "baglanti_f1": round(2 * tp / max(2 * tp + fp + fn, 1), 4), "tam_devre": round(g.tam.mean(), 3),
                      "ngspice_basarili": round((g.ngspice == "basarili").mean(), 3),
+                     "ngspice_rshunt_basarili": round((g.ngspice_rshunt == "basarili").mean(), 3),
                      "deger_ocr_orani": round(g.deger_ocr.sum() / max(g.deger_gereken.sum(), 1), 3),
                      "rol_olculen_orani": round(g.rol_olculen.sum() / max(g.rol_olculen.sum() + g.rol_varsayilan.sum(), 1), 3),
                      "transistor_tip_parca_adi": f"{int(g.tip_parca_adi.sum())}/{int(g.transistor.sum())}",
