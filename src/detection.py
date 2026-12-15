@@ -21,6 +21,15 @@ CONF_THRESHOLD = 0.25
 # Bir görüntüde en fazla kutu sayısı. Neden: veri setinde tek şemada 300'ü aşan kutu (çoğu junction/text) var,
 # varsayılan 300 sınırı bunları kesebilir.
 MAX_DETECTIONS = 1000
+# Ölçek düzeltme: eleman boyunun (ortanca) görüntünün uzun kenarına hedef oranı. Neden 0,06: doğrulama fotoğraflarından kırpılan
+# yakın çekimlerde F1 hep bu oranın çevresinde en yüksek (oran 0,15'te 0,64 → 0,88); eğitim verisinin ortancası da 0,05.
+TARGET_ELEMENT_RATIO = 0.06
+# Ölçek en az bu kat değişecekse tespit yinelenir. Neden 1,4: normal fotoğraflar (doğrulamada oran en çok 0,08) etkilenmesin.
+MIN_RESCALE_STEP = 1.4
+MAX_PAD_SCALE = 5.0      # En çok bu kat alan. Neden: daha fazlasında çizgiler model girdisinde birkaç piksele iniyor.
+MAX_RESCALE_PASSES = 2   # Kenarlı yineleme sayısı; her geçiş işlemcide ~1 sn.
+# Boy ölçümüne katılmayan sınıflar. Neden: yazı boyu değişken, birleşim noktası ve uç elemanlardan çok küçük.
+NOT_SIZED = {"text", "junction", "crossover", "terminal"}
 
 
 def load_model(model_path=DEFAULT_MODEL_PATH):
@@ -48,12 +57,8 @@ def read_upload_image(data):
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
 
-def detect(model, image_bgr):
-    """Görüntüdeki devre elemanlarını bulur.
-
-    Girdi: YOLO modeli, BGR görüntü. Çıktı: (tespit listesi, kutuları çizilmiş BGR görüntü).
-    Her tespit: {"sinif": ad, "guven": 0-1, "kutu": [x1, y1, x2, y2]} (piksel, orijinal görüntüde).
-    """
+def detect_raw(model, image_bgr):
+    """Modelin tek geçişi, ölçek düzeltmesi olmadan. Girdi ve çıktı detect() ile aynı."""
     result = model.predict(image_bgr, imgsz=PREDICT_IMG_SIZE, conf=CONF_THRESHOLD,
                            max_det=MAX_DETECTIONS, verbose=False)[0]
     detections = []
@@ -62,6 +67,47 @@ def detect(model, image_bgr):
         detections.append({"sinif": result.names[int(cls)], "guven": round(conf, 3),
                            "kutu": [round(v, 1) for v in xyxy]})
     return detections, result.plot()
+
+
+def element_ratio(detections, long_side):
+    """Elemanların ortanca uzun kenarının, verilen görüntü uzun kenarına oranı; eleman yoksa None."""
+    sides = [max(d["kutu"][2] - d["kutu"][0], d["kutu"][3] - d["kutu"][1]) for d in detections if d["sinif"] not in NOT_SIZED]
+    return float(np.median(sides)) / long_side if sides else None
+
+
+def detect_padded(model, image_bgr, scale):
+    """Görüntünün çevresine kâğıt renginde kenar ekleyip (alan scale katına çıkar) tespit yapar; kutular özgün koordinattadır."""
+    h, w = image_bgr.shape[:2]
+    top, left = int(h * (scale - 1) / 2), int(w * (scale - 1) / 2)
+    paper = [int(v) for v in np.median(image_bgr.reshape(-1, 3), axis=0)]
+    padded = cv2.copyMakeBorder(image_bgr, top, top, left, left, cv2.BORDER_CONSTANT, value=paper)
+    detections, plotted = detect_raw(model, padded)
+    inside = []
+    for det in detections:
+        x1, y1, x2, y2 = det["kutu"]
+        box = [max(x1 - left, 0), max(y1 - top, 0), min(x2 - left, w), min(y2 - top, h)]
+        if box[2] > box[0] and box[3] > box[1]:
+            inside.append({**det, "kutu": [round(v, 1) for v in box]})
+    return inside, plotted[top:top + h, left:left + w].copy()
+
+
+def detect(model, image_bgr):
+    """Görüntüdeki devre elemanlarını bulur; elemanlar fazla büyükse (yakın çekim, kırpılmış çizim) ölçeği düzeltip yineler.
+
+    Girdi: YOLO modeli, BGR görüntü. Çıktı: (tespit listesi, kutuları çizilmiş BGR görüntü).
+    Her tespit: {"sinif": ad, "guven": 0-1, "kutu": [x1, y1, x2, y2]} (piksel, orijinal görüntüde).
+    Neden birden çok geçiş: ilk geçişte büyük elemanlar eksik ya da yanlış boyda bulunabiliyor; kenarlı sonuçtan yeniden ölçülür.
+    """
+    detections, plotted = detect_raw(model, image_bgr)
+    long_side, scale = max(image_bgr.shape[:2]), 1.0
+    for _ in range(MAX_RESCALE_PASSES):
+        ratio = element_ratio(detections, long_side)
+        wanted = min(ratio / TARGET_ELEMENT_RATIO, MAX_PAD_SCALE) if ratio else 1.0
+        if wanted < scale * MIN_RESCALE_STEP:
+            break
+        scale = wanted
+        detections, plotted = detect_padded(model, image_bgr, scale)
+    return detections, plotted
 
 
 def count_by_class(detections):
