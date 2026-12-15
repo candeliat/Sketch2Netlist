@@ -20,8 +20,9 @@ from src import netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
 OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
 INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
-# Ölçülen ayarlar: (kesişen telleri birleştir, iç içe kutuları ayıkla, besleme yazılarını kullan). Birer birer eklenir; "" = uygulamadaki hâl.
-VARIANTS = {"-temel": (False, False, False), "-kesisim": (True, False, False), "-icice": (True, True, False), "": (True, True, True)}
+# Ölçülen ayarlar: (kesişen telleri birleştir, iç içe kutuları ayıkla, besleme yazılarını kullan, uç eksenini tellerden belirle).
+# İlk üçünün birer birer katkısı önceki koşuda ölçüldü (outputs/kaggle10_son); "" = uygulamadaki hâl.
+VARIANTS = {"-onceki": (True, True, True, False), "": (True, True, True, True)}
 NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
 # Boşta düğüm deneyi: her düğümden 0'a 1 TΩ. Neden: kopuk tel yüzünden çözülemeyen devreleri diğer hatalardan ayırır;
 # direnç gerçek akımları değiştirmeyecek kadar büyük. Yalnız ölçümde kullanılır, kullanıcıya verilen netliste yazılmaz.
@@ -59,10 +60,11 @@ def run_variants(image, dets, prepared, model, texts):
     out, nets = {}, {}
     try:
         angles = orientation.predict_angles(model, image, dets) if model is not None else {}
-        for name, (bridge, nested, supplies) in VARIANTS.items():
-            if (bridge, nested) not in nets:
-                nets[bridge, nested] = wires.extract_nets(image, dets, prepared=prepared, bridge=bridge, nested=nested)
-            out[name] = run_one(image, dets, prepared, angles, nets[bridge, nested], texts, supplies)
+        for name, (bridge, nested, supplies, fit) in VARIANTS.items():
+            if (bridge, nested, fit) not in nets:
+                nets[bridge, nested, fit] = wires.extract_nets(image, dets, prepared=prepared, bridge=bridge, nested=nested,
+                                                                fit_pins=fit)
+            out[name] = run_one(image, dets, prepared, angles, nets[bridge, nested, fit], texts, supplies)
     except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
         return {name: ({"hata": repr(error)[:300]}, None) for name in VARIANTS}
     return out

@@ -42,6 +42,14 @@ BRIDGE_MAX_BEND = 40     # Karşılıklı sayılan iki telin en büyük kırılm
 # iki transistörü birden saran kutunun her biriyle IoU'su 0,5'in altında (d7_C77'de fazladan Q4).
 DROP_NESTED = True
 NESTED_RATIO = 0.8
+# İki uçlu elemanda uç eksenini tellerin geldiği yandan belirle (bizim kuralımız). Neden: hazır kod dirençte kutunun en-boy
+# oranına bakıyor (kareye yakın kutuda iki tel aynı uca bağlanıp kısa devre oluyordu), kaynak ve pilde hep dikey varsayıyor.
+FIT_PIN_AXIS = True
+PIN_REACH = 0.25         # Tel ucunun kutuya en büyük uzaklığı (kutunun uzun kenarının katı); bundan uzaktaki uç başka elemanındır.
+PINS_ON_SHORT_EDGES = {"resistor", "inductor", "diode", "diode.light_emitting", "lamp", "switch"}  # hazır kodun uç kuralı
+PINS_ON_LONG_EDGES = {"capacitor.polarized", "capacitor.unpolarized"}
+PINS_VERTICAL = {"voltage.dc", "voltage.ac", "voltage.battery"}
+AXIS_MARGIN = 1.05       # Çokgenin eni/boyu bu kadar farklı yapılır; hazır kod yalnız hangisinin uzun olduğuna bakıyor.
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
 WIRE_INPUT = os.environ.get("WIRES_INPUT", "ikili_temiz")
@@ -203,14 +211,49 @@ def erase_texts(gray, detections, pad=TEXT_ERASE_PAD):
     return out
 
 
+def pin_axis(box, wires):
+    """Tellerin kutuya geldiği eksen: "dikey" (üst/alt), "yatay" (sol/sağ) ya da None (belirsiz)."""
+    x1, y1, x2, y2 = box
+    reach, sides = PIN_REACH * max(x2 - x1, y2 - y1), set()
+    for x, y in (p for wire in wires for p in wire):
+        if math.hypot(max(x1 - x, 0, x - x2), max(y1 - y, 0, y - y2)) <= reach:
+            gaps = {"sol": x - x1, "sag": x2 - x, "ust": y - y1, "alt": y2 - y}
+            sides.add(min(gaps, key=gaps.get))  # kutunun dışına en çok taştığı (ya da en yakın) kenar
+    vertical, horizontal = len(sides & {"ust", "alt"}), len(sides & {"sol", "sag"})
+    return None if vertical == horizontal else "dikey" if vertical > horizontal else "yatay"
+
+
+def fit_pin_axis(component, cls, wires):
+    """Bileşenin çokgenini, hazır kod uçları tellerin geldiği eksene koyacak biçimde değiştirir (uçların yeri kutu kenarında kalır)."""
+    number, polygon, box = component
+    axis = pin_axis(box, wires) if cls in PINS_ON_SHORT_EDGES | PINS_ON_LONG_EDGES | PINS_VERTICAL else None
+    if axis is None:
+        return component
+    if cls in PINS_VERTICAL:  # çokgen 90° döndürülünce "üst/alt" uçları sol/sağa gelir
+        return component if axis == "dikey" else (number, polygon[1:] + polygon[:1], box)
+    x1, y1, x2, y2 = box
+    width, height = x2 - x1, y2 - y1
+    # Uçlar kısa kenarda: eksene dik boyut kısa olmalı; uzun kenarda (kondansatör): uzun olmalı.
+    factor = 1 / AXIS_MARGIN if cls in PINS_ON_SHORT_EDGES else AXIS_MARGIN
+    pick = min if cls in PINS_ON_SHORT_EDGES else max
+    if axis == "dikey":
+        width = pick(width, height * factor)
+    else:
+        height = pick(height, width * factor)
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    a, b, c, d = cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2
+    return number, [(c, b), (a, b), (a, d), (c, d)], box
+
+
 def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT, prepared=None, bridge=BRIDGE_CROSSINGS,
-                 nested=DROP_NESTED):
+                 nested=DROP_NESTED, fit_pins=FIT_PIN_AXIS):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
     Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}, "atilan": [fazla kutuların sıraları]}.
     "eleman" tespit listesindeki sıradır. Bir ucu hiçbir tele değmeyen eleman da listede kalır (dugum = None).
     prepared: önceden hesaplanmış wire_input çıktısı (aynı görüntüde birçok ayar denenirken eşikleme tekrarlanmasın diye).
-    bridge: kesişen telleri birleştir (bridge_crossings); nested: iç içe kutuları ayıkla. Ölçümde ayrı ayrı kapatılabilsin diye ayar.
+    bridge: kesişen telleri birleştir (bridge_crossings); nested: iç içe kutuları ayıkla; fit_pins: uç eksenini
+    tellerden belirle (fit_pin_axis). Ölçümde ayrı ayrı kapatılabilsin diye ayar.
     """
     from wire_detection.benchmark.join_eval_134 import detect_wires
     from wire_detection.core.join_strategies import make_pins, make_pins_junction_aware, run_strategy
@@ -220,6 +263,8 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
     wires = detect_wires(gray, to_components(detections, True, dropped)[0] if bridge else components)
     if bridge and not use_crossover:
         wires = bridge_crossings(wires, [d["kutu"] for d in detections if d["sinif"] == "crossover"])
+    if fit_pins:
+        components = [fit_pin_axis(c, detections[i]["sinif"], wires) for c, i in zip(components, origin)]
     pins, netlist = run_strategy(JOIN_STRATEGY, wires, components, std_pins=make_pins(wires, components),
                                  junc_pins=make_pins_junction_aware(wires, components))
     ends, nodes = [], {}

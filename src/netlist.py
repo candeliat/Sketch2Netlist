@@ -182,6 +182,25 @@ def build_element(index, det, role_map, label, names, used, params, texts):
     return record
 
 
+def unwired_elements(detections, nets):
+    """Hiçbir tele değmeyen eleman öbekleri: sıra kümesi. Neden: ok, harf gibi yanlış tespitler netliste eleman olarak giriyordu.
+
+    Öbek düzeyinde bakılır: aralarında tel olmadan birbirine değen iki eleman, öbekteki bir düğüm tele değiyorsa kalır.
+    """
+    wired = {n for n in nets["tel_dugum"] if n is not None}
+    group = {i: i for i in range(len(detections))}
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+    for members in nets["dugumler"].values():
+        for other in members[1:]:
+            group[root(other)] = root(members[0])
+    alive = {root(members[0]) for node, members in nets["dugumler"].items() if node in wired and members}
+    return {i for i in range(len(detections)) if root(i) not in alive}
+
+
 def supply_lines(supplies, names, elements, used):
     """Besleme yazılarından kaynak satırları: ([satır], [uyarı]). Aynı düğümde zaten kaynak varsa eklenmez (paralel kaynak çözülemez)."""
     driven = {pin for e in elements if e["sinif"].startswith("voltage") for pin in e["uclar"].values()} | {"0"}
@@ -204,13 +223,17 @@ def build(detections, nets, roles, texts, use_supplies=True):
     use_supplies: "GND" ve "+12V" yazıları toprak/kaynak olarak kullanılsın mı (ölçümde kapatılabilsin diye ayar).
     """
     supplies = supply.supply_nodes(detections, nets, texts) if use_supplies else {}
-    names, warnings = node_names(nets, detections, roles, supplies)
-    dropped = set(nets.get("atilan", ()))
+    dropped, unwired = set(nets.get("atilan", ())), unwired_elements(detections, nets)
+    # Tele değmeyen elemanların düğümleri (ör. sahte toprak) 0 düğümü seçimine de katılmaz.
+    linked = {**nets, "dugumler": {n: m for n, m in nets["dugumler"].items() if not set(m) <= unwired}}
+    names, warnings = node_names(linked, detections, {i: r for i, r in roles.items() if i not in unwired}, supplies)
     labels, used, params, elements, skipped = text_labels(texts, detections), set(), [], [], []
     for index, det in enumerate(detections):
         if index in dropped:  # fazla kutu: başka bir kutuyla aynı eleman
             continue
-        if det["sinif"] in SPICE_PREFIX:
+        if index in unwired and det["sinif"] not in ocr.NOT_COMPONENTS:
+            skipped.append({"no": index, "sinif": det["sinif"], "neden": "hiçbir tele bağlı değil"})
+        elif det["sinif"] in SPICE_PREFIX:
             elements.append(build_element(index, det, roles.get(index, {}), labels.get(index), names, used, params, texts))
         elif det["sinif"] not in ocr.NOT_COMPONENTS | {"gnd"}:
             skipped.append({"no": index, "sinif": det["sinif"]})
@@ -223,7 +246,7 @@ def build(detections, nets, roles, texts, use_supplies=True):
 def spice_text(elements, skipped, params, warnings, sources=()):
     """SPICE metni: başlık, uyarılar, parametreler, elemanlar, modeller, op-amp alt devresi, .op analizi."""
     lines = ["* Sketch2Netlist — el çiziminden otomatik çıkarılan netlist", *(f"* UYARI: {w}" for w in warnings)]
-    lines += [f"* SİMÜLASYON DIŞI: {s['sinif']} (tespit {s['no']})" for s in skipped]
+    lines += [f"* SİMÜLASYON DIŞI: {s['sinif']} (tespit {s['no']}{', ' + s['neden'] if 'neden' in s else ''})" for s in skipped]
     lines += params + [e["satir"] for e in elements] + list(sources)
     tokens = {token for e in elements if not e["satir"].startswith("*") for token in e["satir"].split()}
     lines += [line for model, line in MODELS.items() if model in tokens]
