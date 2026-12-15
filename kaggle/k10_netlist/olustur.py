@@ -27,7 +27,7 @@ def run(step):
 """
 STEPS = ("hazirla", "referans", "yolo", "netlist", "ngspice")
 SRC_FILES = ("__init__.py", "ocr.py", "ctc.py", "zenodo_zip.py", "ocr_eval.py", "preprocessing.py", "wires.py", "wires_eval.py",
-             "orientation.py", "roles.py", "netlist.py", "netlist_eval.py")
+             "orientation.py", "roles.py", "supply.py", "netlist.py", "netlist_eval.py")
 
 
 def code_cells():

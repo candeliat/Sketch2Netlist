@@ -197,7 +197,8 @@ def pair_counts(reference, frame, effective_wh, prediction):
     keys = list(elements)
     truth = set(wires.component_pairs({i: n for i, n in enumerate(reference["nets"])}, set(keys)))
     dets = prediction["tespitler"]
-    dropped = wires.overlapping_duplicates(dets)  # tel aşamasının attığı çift kutular eşleşmeye de girmez
+    # Tel aşamasının attığı kutular eşleşmeye de girmez; eski kayıtlarda "atilan" yok, yalnız çakışma ayıklaması vardı.
+    dropped = prediction.get("atilan", wires.overlapping_duplicates(dets))
     electrical = [i for i, d in enumerate(dets) if is_electrical(d["sinif"]) and i not in dropped]
     match = match_boxes([elements[k] for k in keys], [dets[i]["kutu"] for i in electrical])
     to_ref = {electrical[p]: keys[r] for p, r in match.items()}

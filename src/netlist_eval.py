@@ -20,6 +20,8 @@ from src import netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
 OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
 INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
+# Ölçülen ayarlar: (kesişen telleri birleştir, iç içe kutuları ayıkla, besleme yazılarını kullan). Birer birer eklenir; "" = uygulamadaki hâl.
+VARIANTS = {"-temel": (False, False, False), "-kesisim": (True, False, False), "-icice": (True, True, False), "": (True, True, True)}
 NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
 # Boşta düğüm deneyi: her düğümden 0'a 1 TΩ. Neden: kopuk tel yüzünden çözülemeyen devreleri diğer hatalardan ayırır;
 # direnç gerçek akımları değiştirmeyecek kadar büyük. Yalnız ölçümde kullanılır, kullanıcıya verilen netliste yazılmaz.
@@ -41,27 +43,29 @@ def texts_by_image(folder, source, names):
             for name, g in frame.groupby("goruntu")}
 
 
-def run_one(image, dets, prepared, angles, nets, texts):
-    """Tek görüntü × kutu kaynağı için roller ve netlist (angles={} → yönsüz karşılaştırma). Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
+def run_one(image, dets, prepared, angles, nets, texts, use_supplies=True):
+    """Tek görüntü × kutu kaynağı için roller ve netlist (angles={} → yönsüz). Çıktı: kayıt sözlüğü (JSON'a yazılabilir) ve SPICE metni."""
     start = time.time()
     role_map = roles.assign_roles(dets, nets, angles, prepared < 128)
-    result = netlist.build(dets, nets, role_map, texts)
+    result = netlist.build(dets, nets, role_map, texts, use_supplies)
     record = {"tespitler": dets, "dugumler": {str(k): v for k, v in nets["dugumler"].items()},
-              "acilar": {str(k): v for k, v in angles.items()}, "elemanlar": result["elemanlar"],
+              "atilan": nets["atilan"], "acilar": {str(k): v for k, v in angles.items()}, "elemanlar": result["elemanlar"],
               "atlananlar": result["atlananlar"], "uyarilar": result["uyarilar"], "sure": round(time.time() - start, 2)}
     return record, result["spice"]
 
 
 def run_variants(image, dets, prepared, model, texts):
-    """Aynı teller üzerinde yön modelli ("") ve modelsiz ("-yonsuz") netlist: fark yalnız modelden gelsin. Çıktı: {ek: (kayıt, spice)}."""
+    """Aynı görüntüde VARIANTS'taki her ayarla netlist. Çıktı: {ek: (kayıt, spice)}. Aynı tel ayarı bir kez hesaplanır."""
+    out, nets = {}, {}
     try:
-        nets = wires.extract_nets(image, dets, prepared=prepared)
-        options = {"-yonsuz": {}}
-        if model is not None:
-            options[""] = orientation.predict_angles(model, image, dets)
-        return {name: run_one(image, dets, prepared, angles, nets, texts) for name, angles in options.items()}
+        angles = orientation.predict_angles(model, image, dets) if model is not None else {}
+        for name, (bridge, nested, supplies) in VARIANTS.items():
+            if (bridge, nested) not in nets:
+                nets[bridge, nested] = wires.extract_nets(image, dets, prepared=prepared, bridge=bridge, nested=nested)
+            out[name] = run_one(image, dets, prepared, angles, nets[bridge, nested], texts, supplies)
     except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
-        return {name: ({"hata": repr(error)[:300]}, None) for name in ("", "-yonsuz")}
+        return {name: ({"hata": repr(error)[:300]}, None) for name in VARIANTS}
+    return out
 
 
 def build_all():

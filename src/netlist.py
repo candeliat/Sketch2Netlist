@@ -8,7 +8,7 @@ Kurallar (dürüst çıktı için):
 """
 import re
 
-from src import ocr
+from src import ocr, supply
 
 SPICE_PREFIX = {"resistor": "R", "capacitor.unpolarized": "C", "capacitor.polarized": "C", "inductor": "L",
                 "diode": "D", "diode.light_emitting": "D", "transistor.bjt": "Q", "transistor.fet": "M",
@@ -83,19 +83,24 @@ def classify_log(text, returncode):
     return "basarili" if returncode == 0 else "diger"
 
 
-def node_names(nets, detections, roles):
-    """Düğüm numarası → SPICE adı. Toprağa bağlı düğümler "0"; toprak yoksa ilk kaynağın − ucu. Çıktı: (sözlük, uyarılar)."""
+def node_names(nets, detections, roles, supplies):
+    """Düğüm numarası → SPICE adı. Çıktı: (sözlük, uyarılar).
+
+    0 düğümü sırasıyla: toprak sembolü ya da "GND" yazısı, ilk kaynağın − ucu, besleme hattı dışındaki en kalabalık düğüm.
+    """
     nodes = nets["dugumler"]
     ground = {n for n, members in nodes.items() if any(detections[m]["sinif"] == "gnd" for m in members)}
+    ground |= {n for n, info in supplies.items() if info["tur"] == "toprak"}
+    rest = [n for n in sorted(nodes, key=str) if n not in supplies]
     warnings = []
     if not ground:
         sources = [i for i, d in enumerate(detections) if d["sinif"].startswith("voltage") and "eksi" in roles.get(i, {})]
         if sources:
             ground = {roles[sources[0]]["eksi"][0]}
             warnings.append("Şemada toprak bulunamadı; ilk kaynağın − ucu 0 düğümü seçildi.")
-        elif nodes:
+        elif rest:
             # Neden en kalabalık düğüm: SPICE 0 düğümü olmadan çözemez; ortak hat genelde en çok elemana değen düğümdür.
-            ground = {max(sorted(nodes, key=str), key=lambda n: len(nodes[n]))}
+            ground = {max(rest, key=lambda n: len(nodes[n]))}
             warnings.append("Şemada toprak ya da bağlantısı tam bir kaynak bulunamadı; en çok elemanın bağlı olduğu düğüm 0 seçildi.")
     names, counter = {}, 0
     for node in sorted(nodes, key=str):
@@ -177,24 +182,49 @@ def build_element(index, det, role_map, label, names, used, params, texts):
     return record
 
 
-def build(detections, nets, roles, texts):
-    """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları."""
-    names, warnings = node_names(nets, detections, roles)
+def supply_lines(supplies, names, elements, used):
+    """Besleme yazılarından kaynak satırları: ([satır], [uyarı]). Aynı düğümde zaten kaynak varsa eklenmez (paralel kaynak çözülemez)."""
+    driven = {pin for e in elements if e["sinif"].startswith("voltage") for pin in e["uclar"].values()} | {"0"}
+    lines, warnings = [], []
+    for node, info in supplies.items():
+        if info["tur"] != "kaynak" or names.get(node, "0") in driven:
+            continue
+        driven.add(names[node])
+        name, _ = element_name("V", None, used)
+        voltage = info["gerilim"] if info["gerilim"] is not None else DEFAULT_VALUES["V"]
+        note = "" if info["gerilim"] is not None else " ; VARSAYILAN: gerilim yazılmamış"
+        lines.append(f"{name} {names[node]} 0 {voltage:g}{note}")
+        warnings.append(f"{name}: \"{info['yazi']}\" yazısından eklenen besleme kaynağı.")
+    return lines, warnings
+
+
+def build(detections, nets, roles, texts, use_supplies=True):
+    """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları.
+
+    use_supplies: "GND" ve "+12V" yazıları toprak/kaynak olarak kullanılsın mı (ölçümde kapatılabilsin diye ayar).
+    """
+    supplies = supply.supply_nodes(detections, nets, texts) if use_supplies else {}
+    names, warnings = node_names(nets, detections, roles, supplies)
+    dropped = set(nets.get("atilan", ()))
     labels, used, params, elements, skipped = text_labels(texts, detections), set(), [], [], []
     for index, det in enumerate(detections):
+        if index in dropped:  # fazla kutu: başka bir kutuyla aynı eleman
+            continue
         if det["sinif"] in SPICE_PREFIX:
             elements.append(build_element(index, det, roles.get(index, {}), labels.get(index), names, used, params, texts))
         elif det["sinif"] not in ocr.NOT_COMPONENTS | {"gnd"}:
             skipped.append({"no": index, "sinif": det["sinif"]})
+    sources, notes = supply_lines(supplies, names, elements, used)
+    warnings += notes
     return {"elemanlar": elements, "atlananlar": skipped, "uyarilar": warnings,
-            "spice": spice_text(elements, skipped, params, warnings)}
+            "spice": spice_text(elements, skipped, params, warnings, sources)}
 
 
-def spice_text(elements, skipped, params, warnings):
+def spice_text(elements, skipped, params, warnings, sources=()):
     """SPICE metni: başlık, uyarılar, parametreler, elemanlar, modeller, op-amp alt devresi, .op analizi."""
     lines = ["* Sketch2Netlist — el çiziminden otomatik çıkarılan netlist", *(f"* UYARI: {w}" for w in warnings)]
     lines += [f"* SİMÜLASYON DIŞI: {s['sinif']} (tespit {s['no']})" for s in skipped]
-    lines += params + [e["satir"] for e in elements]
+    lines += params + [e["satir"] for e in elements] + list(sources)
     tokens = {token for e in elements if not e["satir"].startswith("*") for token in e["satir"].split()}
     lines += [line for model, line in MODELS.items() if model in tokens]
     if "OPAMP" in tokens:

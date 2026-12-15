@@ -8,6 +8,7 @@ Katmanlar:
 Neden hazır yöntem: aynı veri setinde (CGHD) insan doğrulamalı 31 görüntüde bağlantı F1 0,88 ölçülmüş; sıfırdan yazmak yerine
 üzerine ekleme yapıyoruz (kullanıcı kararı, 11.12.2026).
 """
+import math
 import os
 import sys
 from pathlib import Path
@@ -32,6 +33,15 @@ JOIN_STRATEGY = "scale_completion"  # Yayımlanan en iyi bağlama (insan doğrul
 # Kesişimler (crossover) bağlamaya eleman olarak verilsin mi? Neden ayar: hazır kod kesişimi junction gibi bir uç
 # noktası sayabiliyor; bu, kesişen iki teli yanlışlıkla birleştirebilir. Doğrulamada kapalı biraz daha iyi (F1 0,711 / 0,703).
 USE_CROSSOVER = os.environ.get("WIRES_CROSSOVER", "0") == "1"
+# Kesişen telleri birleştirme (bizim kuralımız): teller kesişim kutusunda bölünerek çıkarılır, karşılıklı uçlar tek tel yapılır.
+# Neden: kesişimsiz çıkarmada üstten geçen telin altındaki tel hiç bulunmuyordu (d7_C77'de 3 kopuk tel).
+BRIDGE_CROSSINGS = True
+BRIDGE_REACH = 0.75      # Tel ucunun kesişim kutusuna en büyük uzaklığı (kutunun uzun kenarının katı); hazır kod telleri kutunun biraz dışında bitiriyor.
+BRIDGE_MAX_BEND = 40     # Karşılıklı sayılan iki telin en büyük kırılması (derece). Neden 40: kesişen teller ~90° ayrık; 45'in altı eşleri karıştırmaz.
+# İç içe kutu ayıklaması: küçük kutu bu oranda büyük kutunun içindeyse aynı yer iki kez tespit edilmiş sayılır. Neden IoU yetmez:
+# iki transistörü birden saran kutunun her biriyle IoU'su 0,5'in altında (d7_C77'de fazladan Q4).
+DROP_NESTED = True
+NESTED_RATIO = 0.8
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
 WIRE_INPUT = os.environ.get("WIRES_INPUT", "ikili_temiz")
@@ -76,14 +86,79 @@ def overlapping_duplicates(detections, threshold=OVERLAP_IOU):
     return dropped
 
 
-def to_components(detections, use_crossover=USE_CROSSOVER):
+def inside_ratio(inner, outer):
+    """inner kutusunun alanının ne kadarı outer kutusunun içinde (0-1)."""
+    w = max(0.0, min(inner[2], outer[2]) - max(inner[0], outer[0]))
+    h = max(0.0, min(inner[3], outer[3]) - max(inner[1], outer[1]))
+    return w * h / max((inner[2] - inner[0]) * (inner[3] - inner[1]), 1e-9)
+
+
+def nested_duplicates(detections, dropped):
+    """Aynı sınıftan iç içe kutularda atılacakların sıraları (küme). Yalnız modelin kutularına uygulanır ("guven" alanı olan).
+
+    İçinde iki ya da daha çok aynı sınıf kutu olan büyük kutu atılır (birkaç elemanı birden sarmış); tek kutu varsa düşük güvenli atılır.
+    """
+    alive = [i for i, d in enumerate(detections) if i not in dropped and "guven" in d and d["sinif"] not in NON_CONDUCTIVE | {"crossover"}]
+    out = set()
+    for big in alive:
+        box = detections[big]["kutu"]
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        inner = [i for i in alive if i != big and detections[i]["sinif"] == detections[big]["sinif"]
+                 and inside_ratio(detections[i]["kutu"], box) >= NESTED_RATIO
+                 and (detections[i]["kutu"][2] - detections[i]["kutu"][0]) * (detections[i]["kutu"][3] - detections[i]["kutu"][1]) < area]
+        if len(inner) >= 2:
+            out.add(big)
+        elif inner:
+            out.add(min((big, inner[0]), key=lambda i: detections[i]["guven"]))
+    return out
+
+
+def duplicates(detections, nested=DROP_NESTED):
+    """Tel ve netlist aşamasında yok sayılan fazla kutular: çakışanlar ve (nested açıksa) iç içe olanlar. Çıktı: sıra kümesi."""
+    dropped = overlapping_duplicates(detections)
+    return dropped | nested_duplicates(detections, dropped) if nested else dropped
+
+
+def bridge_pairs(wires, box):
+    """Kesişim kutusunda karşılıklı duran tel çiftleri: [(tel i, i'nin uzak ucu, tel j, j'nin uzak ucu)], en düz olan önce."""
+    reach = BRIDGE_REACH * max(box[2] - box[0], box[3] - box[1])
+    ends = []
+    for index, wire in enumerate(wires):
+        gaps = [math.hypot(max(box[0] - x, 0, x - box[2]), max(box[1] - y, 0, y - box[3])) for x, y in wire]
+        near = 0 if gaps[0] <= gaps[1] else 1
+        if gaps[near] <= reach < gaps[1 - near]:  # bir ucu kesişimde, öbür ucu uzakta
+            (nx, ny), (fx, fy) = wire[near], wire[1 - near]
+            ends.append((index, (fx, fy), math.atan2(fy - ny, fx - nx)))
+    pairs = []
+    for k, (i, far_i, a) in enumerate(ends):
+        for j, far_j, b in ends[k + 1:]:
+            bend = abs(180 - abs(math.degrees(math.remainder(a - b, 2 * math.pi))))
+            if bend <= BRIDGE_MAX_BEND:
+                pairs.append((bend, i, far_i, j, far_j))
+    return [p[1:] for p in sorted(pairs)]
+
+
+def bridge_crossings(wires, boxes):
+    """Her kesişimde karşılıklı telleri tek düz tele çevirir. Girdi: teller, kesişim kutuları. Çıktı: yeni tel listesi."""
+    wires = list(wires)
+    for box in boxes:
+        used, merged = set(), []
+        for i, far_i, j, far_j in bridge_pairs(wires, box):
+            if i not in used and j not in used:
+                used |= {i, j}
+                merged.append((far_i, far_j))
+        wires = [w for k, w in enumerate(wires) if k not in used] + merged
+    return wires
+
+
+def to_components(detections, use_crossover=USE_CROSSOVER, dropped=None):
     """Tespitleri hazır kodun eleman biçimine çevirir: [(sınıf no, 4 köşe, (x1, y1, x2, y2))].
 
     Girdi: [{"sinif", "kutu"}]. Çıktı: (bileşen listesi, her bileşenin tespit listesindeki sırası).
     Eksen hizalı kutu 4 köşeli çokgen olarak verilir (hazır kod döndürülmüş kutu da kabul ediyor; bizim YOLO'muz eksen hizalı).
     """
     components, origin = [], []
-    dropped = overlapping_duplicates(detections)
+    dropped = duplicates(detections) if dropped is None else dropped
     for index, det in enumerate(detections):
         if index in dropped or det["sinif"] in NON_CONDUCTIVE or (det["sinif"] == "crossover" and not use_crossover):
             continue
@@ -128,18 +203,23 @@ def erase_texts(gray, detections, pad=TEXT_ERASE_PAD):
     return out
 
 
-def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT, prepared=None):
+def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT, prepared=None, bridge=BRIDGE_CROSSINGS,
+                 nested=DROP_NESTED):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
-    Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}}.
+    Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}, "atilan": [fazla kutuların sıraları]}.
     "eleman" tespit listesindeki sıradır. Bir ucu hiçbir tele değmeyen eleman da listede kalır (dugum = None).
     prepared: önceden hesaplanmış wire_input çıktısı (aynı görüntüde birçok ayar denenirken eşikleme tekrarlanmasın diye).
+    bridge: kesişen telleri birleştir (bridge_crossings); nested: iç içe kutuları ayıkla. Ölçümde ayrı ayrı kapatılabilsin diye ayar.
     """
     from wire_detection.benchmark.join_eval_134 import detect_wires
     from wire_detection.core.join_strategies import make_pins, make_pins_junction_aware, run_strategy
-    components, origin = to_components(detections, use_crossover)
+    dropped = duplicates(detections, nested)
+    components, origin = to_components(detections, use_crossover, dropped)
     gray = erase_texts(prepared if prepared is not None else wire_input(image_bgr, source), detections)
-    wires = detect_wires(gray, components)
+    wires = detect_wires(gray, to_components(detections, True, dropped)[0] if bridge else components)
+    if bridge and not use_crossover:
+        wires = bridge_crossings(wires, [d["kutu"] for d in detections if d["sinif"] == "crossover"])
     pins, netlist = run_strategy(JOIN_STRATEGY, wires, components, std_pins=make_pins(wires, components),
                                  junc_pins=make_pins_junction_aware(wires, components))
     ends, nodes = [], {}
@@ -151,7 +231,7 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
             nodes.setdefault(node, set()).add(element)
     wire_node = {w: node.node_id for node in netlist.nodes for w in node.wires}
     return {"teller": wires, "tel_dugum": [wire_node.get(i) for i in range(len(wires))], "uclar": ends,
-            "dugumler": {k: sorted(v) for k, v in nodes.items()}}
+            "dugumler": {k: sorted(v) for k, v in nodes.items()}, "atilan": sorted(dropped)}
 
 
 def net_color(index):
