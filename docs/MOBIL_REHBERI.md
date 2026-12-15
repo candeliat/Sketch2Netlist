@@ -21,6 +21,7 @@ sunucu YOLO modeliyle elemanları bulur → kutulu görsel ve sınıf sayıları
    . .\ortam.ps1
    python -m uvicorn server.api:app --host 0.0.0.0 --port 8000
    ```
+   Açılışta modeller yüklenir (1-2 dk); "Modeller hazır" yazınca kullanmaya başlayın.
    İlk seferde Windows Güvenlik Duvarı sorarsa **Özel ağlar** için izin verin (yoksa telefon bağlanamaz).
 3. Dizüstünün IP adresini bulun: `ipconfig` → Wi-Fi bağdaştırıcısındaki "IPv4 Adresi" (ör. 192.168.1.23).
 4. Yeni bir PowerShell penceresinde uygulamayı başlatın:

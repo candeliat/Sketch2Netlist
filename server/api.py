@@ -8,9 +8,11 @@ import base64
 import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import cv2
+import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -39,10 +41,32 @@ WEB_ORIGIN_REGEX = r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.
 
 # Yön modeli (Aşama 7, Kaggle 9 çıktısı). Yoksa roller temel duruşla varsayılır ve yanıtta uyarı döner.
 ORIENTATION_PATH = Path(os.environ.get("ORIENTATION_PATH", Path(__file__).resolve().parent.parent / "models" / "yon.pt"))
+# Açılış ısınmasında kullanılan boş görüntünün kenarı (px). Neden: YOLO girdi boyutu 1280'in altında, hızlı.
+WARM_UP_SIDE = 640
 # ngspice denetiminin zaman sınırı (saniye). Neden: çalışma noktası küçük devrede anında biter; takılırsa istek beklemesin.
 NGSPICE_TIMEOUT = 20
 
-app = FastAPI(title="Devre Şeması Dijitalleştirme API")
+
+@asynccontextmanager
+async def warm_up(_app):
+    """Açılışta bütün modelleri yükler. Neden: ilk istekte yükleme 1-2 dk sürüp uygulamada zaman aşımına yol açıyordu.
+
+    Sıra önemli: YOLO (PyTorch) paddle'dan önce yüklenmeli (bkz. get_ocr). Tespit modeli yoksa sunucu yine açılır, istekler 503 döner.
+    """
+    start = time.perf_counter()
+    print("Modeller yükleniyor (1-2 dakika sürebilir)...", flush=True)
+    try:
+        # Boş görüntüyle bir tahmin: PyTorch'un ilk çalıştırma gecikmesi de açılışta kalsın.
+        detection.detect(get_model(), np.full((WARM_UP_SIDE, WARM_UP_SIDE, 3), 255, np.uint8))
+        get_orientation()
+        get_ocr()
+        print(f"Modeller hazır ({time.perf_counter() - start:.0f} sn).", flush=True)
+    except HTTPException as error:
+        print(f"UYARI: {error.detail}", flush=True)
+    yield
+
+
+app = FastAPI(title="Devre Şeması Dijitalleştirme API", lifespan=warm_up)
 app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_REGEX, allow_methods=["GET", "POST"], allow_headers=["*"])
 MODEL_PATH = Path(os.environ.get("MODEL_PATH", detection.DEFAULT_MODEL_PATH))
 _state = {"model": None, "ocr": None, "yon": None}
