@@ -1,0 +1,4 @@
+split,kaynak,goruntu,hata,baglanti_f1,tam_devre,ngspice_basarili,ngspice_rshunt_basarili,deger_ocr_orani,rol_olculen_orani,transistor_tip_parca_adi,eksik_baglantili_eleman,toprak_yok,ngspice_dagilim
+val,k12,55,0,0.7193,0.164,0.964,0.964,0.601,0.893,19/84,42/656,29,"{""basarili"": 53, ""kisa_devre"": 1, ""bos_devre"": 1}"
+val,k13,55,0,0.6903,0.145,0.909,0.909,0.597,0.885,18/83,49/646,29,"{""basarili"": 50, ""tekil_matris"": 3, ""bos_devre"": 2}"
+val,k3,55,0,0.687,0.109,0.927,0.927,0.602,0.898,19/87,42/643,32,"{""basarili"": 51, ""tekil_matris"": 3, ""bos_devre"": 1}"

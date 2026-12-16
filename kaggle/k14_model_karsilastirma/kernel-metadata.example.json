@@ -1,0 +1,21 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-14-model-karsilastirma",
+  "title": "kaggle-14-model-karsilastirma",
+  "code_file": "../../notebooks/kaggle_14_model_karsilastirma.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-12-ek-veri",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-13-sentetik",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-7-ocr-aday",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-9-yon"
+  ],
+  "model_sources": []
+}
