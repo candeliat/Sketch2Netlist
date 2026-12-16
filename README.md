@@ -97,6 +97,12 @@ from src.preprocessing import preprocess
 image, ink = preprocess(cv2.imread("devre.jpg"), out_dir="outputs/deneme")
 ```
 
+Adım adım arayüz (Streamlit; ön işleme, elemanlar, değerler, bağlantılar, netlist ve indirmeler):
+
+```powershell
+python -m streamlit run app.py
+```
+
 Üretilen `.cir` dosyası ngspice'ta (`ngspice -b devre.cir`) ya da LTspice'ta (File → Open, netlist olarak) çalıştırılabilir.
 Okunamayan değerler `.param ... ; VARSAYILAN` satırlarıyla işaretlenir; uydurulmuş değer değildir, elle düzeltilmelidir.
 

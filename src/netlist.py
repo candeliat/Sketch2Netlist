@@ -6,6 +6,7 @@ Kurallar (dürüst çıktı için):
 - Simülasyonda karşılığı olmayan sınıflar (entegre, mantık kapısı, anahtar, lamba...) yorum olarak listelenir.
 - Toprak yoksa ilk kaynağın − ucu 0 düğümü seçilir ve uyarı yazılır.
 """
+import json
 import re
 
 from src import ocr, supply
@@ -221,7 +222,7 @@ def supply_lines(supplies, names, elements, used):
 
 
 def build(detections, nets, roles, texts, use_supplies=True, values=None):
-    """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları.
+    """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "besleme" (yazılardan eklenen kaynak satırları), "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları.
 
     use_supplies: "GND" ve "+12V" yazıları toprak/kaynak olarak kullanılsın mı (ölçümde kapatılabilsin diye ayar).
     values: elle girilen değerler {eleman sırası: ocr.parse_value çıktısı}; OCR'ın okuduğunun yerine geçer.
@@ -245,7 +246,7 @@ def build(detections, nets, roles, texts, use_supplies=True, values=None):
             skipped.append({"no": index, "sinif": det["sinif"]})
     sources, notes = supply_lines(supplies, names, elements, used)
     warnings += notes
-    return {"elemanlar": elements, "atlananlar": skipped, "uyarilar": warnings,
+    return {"elemanlar": elements, "atlananlar": skipped, "uyarilar": warnings, "besleme": sources,
             "spice": spice_text(elements, skipped, params, warnings, sources)}
 
 
@@ -265,3 +266,24 @@ def bill_of_materials(netlist):
     """Malzeme listesi: [{"ad", "sinif", "deger", "deger_kaynagi"}], ada göre sıralı."""
     return sorted(({"ad": e["ad"], "sinif": e["sinif"], "deger": e.get("deger", ""), "deger_kaynagi": e.get("deger_kaynagi", "yok")}
                    for e in netlist["elemanlar"]), key=lambda r: (r["ad"][0], len(r["ad"]), r["ad"]))
+
+
+def count_parts(netlist):
+    """Adetli malzeme listesi: [{"sinif", "deger", "adet", "adlar"}]. Okunamayan değer "?" yazılır, varsayılanla karıştırılmaz."""
+    groups = {}
+    for row in bill_of_materials(netlist):
+        value = "?" if row["deger_kaynagi"] == "varsayilan" else row["deger"]
+        groups.setdefault((row["sinif"], value), []).append(row["ad"])
+    return [{"sinif": cls, "deger": value, "adet": len(names), "adlar": ", ".join(names)} for (cls, value), names in groups.items()]
+
+
+def to_json(netlist):
+    """Netlistin JSON metni: elemanlar (ad, tür, değer, uç → düğüm) ve düğümler (düğüm → bağlı uçlar, "R1.u1" biçiminde)."""
+    fields = ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")
+    nodes = {}
+    for element in netlist["elemanlar"]:
+        for role, node in element["uclar"].items():
+            nodes.setdefault(node, []).append(f"{element['ad']}.{role}")
+    return json.dumps({"elemanlar": [{k: e.get(k) for k in fields} for e in netlist["elemanlar"]], "dugumler": nodes,
+                       "besleme": netlist["besleme"],
+                       "atlananlar": netlist["atlananlar"], "uyarilar": netlist["uyarilar"]}, ensure_ascii=False, indent=2)

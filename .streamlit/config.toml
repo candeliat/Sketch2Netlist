@@ -1,0 +1,6 @@
+[server]
+address = "localhost"    # Yalnız bu bilgisayardan açılsın; ağdaki başkaları erişemesin.
+maxUploadSize = 50       # MB; 48-50 MP telefon fotoğrafları 25 MB'ı aşabiliyor.
+
+[browser]
+gatherUsageStats = false # Kullanım bilgisi dışarı gönderilmesin.

@@ -20,7 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import corrections, detection, falstad, netlist, ocr, orientation, roles, schematic, supply, wires  # noqa: E402
+from src import corrections, detection, falstad, netlist, ocr, orientation, pipeline, wires  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -30,14 +30,6 @@ RESULT_JPEG_QUALITY = 85
 # Kabul edilen en büyük yükleme (bayt). Neden: yanlışlıkla dev dosya gönderilip belleğin dolmasını önlemek; 48-50 MP telefon
 # JPEG'leri 25 MB'ı aşabildiği için 50.
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
-
-# Değerler görselindeki çizim rengi (BGR) ve görselin uzun kenarına göre çizgi kalınlığı. Neden oran: fotoğraf boyutu değişken.
-MATCH_COLOR = (200, 60, 0)
-LINE_RATIO = 1 / 500
-
-# Bağlantılar görselinde eleman numaralarının rengi (BGR). Neden kırmızı: düğüm renkleri doygun, kırmızı numara metni
-# Değerler sekmesiyle aynı ve kâğıt üstünde seçiliyor.
-NUMBER_COLOR = (0, 0, 255)
 
 # Tarayıcıdan (uygulamanın web sürümü) istek kabul edilen adresler: bu bilgisayar ve ev/okul ağları.
 # Neden: tarayıcı başka porttaki sunucuya CORS izni olmadan istek göndermez; telefon uygulaması bundan etkilenmez.
@@ -136,29 +128,14 @@ async def read_image(file):
         raise HTTPException(400, "Görüntü okunamadı.")
 
 
-def draw_values(image_bgr, rows):
-    """Elemanları numaralarıyla, bağlanan yazılara giden çizgilerle çizer. Neden numara: OpenCV yazı tipinde Ω ve µ yok."""
-    canvas, side = image_bgr.copy(), max(image_bgr.shape[:2])
-    thick = max(2, round(side * LINE_RATIO))
-    for row in rows:
-        x1, y1, x2, y2 = map(int, row["kutu"])
-        cv2.rectangle(canvas, (x1, y1), (x2, y2), MATCH_COLOR, thick)
-        for text in row["yazilar"]:
-            a1, b1, a2, b2 = map(int, text["kutu"])
-            cv2.rectangle(canvas, (a1, b1), (a2, b2), MATCH_COLOR, max(1, thick // 2))
-            cv2.line(canvas, ((x1 + x2) // 2, (y1 + y2) // 2), ((a1 + a2) // 2, (b1 + b2) // 2), MATCH_COLOR, max(1, thick // 2))
-        cv2.putText(canvas, str(row["no"]), (x1, y1 - thick), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5, (0, 0, 255), thick)
-    return canvas
-
-
 def draw_numbers(image_bgr, elements):
     """Elemanların numarasını kutularının sol üstüne yazar (listedeki numaralarla görseli eşleştirmek için)."""
     side = max(image_bgr.shape[:2])
-    thick = max(2, round(side * LINE_RATIO))
+    thick = max(2, round(side * pipeline.LINE_RATIO))
     for element in elements:
         x1, y1 = int(element["kutu"][0]), int(element["kutu"][1])
         cv2.putText(image_bgr, str(element["no"]), (x1, max(0, y1 - thick)), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5,
-                    NUMBER_COLOR, thick)
+                    pipeline.NAME_COLOR, thick)
     return image_bgr
 
 
@@ -210,7 +187,7 @@ async def values_endpoint(file: UploadFile = File(...)):
     n_components = sum(d["sinif"] not in ocr.NOT_COMPONENTS for d in detections)
     return {"elemanlar": rows, "baglanmayan": unmatched, "yazi_sayisi": len(texts), "bos_eleman": n_components - len(rows),
             "sure_ms": round((time.perf_counter() - start) * 1000), "boyut": [image.shape[1], image.shape[0]],
-            "gorsel_jpeg_base64": encode_result_image(draw_values(image, rows))}
+            "gorsel_jpeg_base64": encode_result_image(pipeline.draw_values(image, rows))}
 
 
 @app.post("/baglantilar")
@@ -231,16 +208,6 @@ async def connections_endpoint(file: UploadFile = File(...)):
             "gorsel_jpeg_base64": encode_result_image(canvas)}
 
 
-def draw_names(image_bgr, detections, elements):
-    """Netlistteki eleman adlarını (R1, Q2...) kutuların sol üstüne yazar."""
-    side = max(image_bgr.shape[:2])
-    thick = max(2, round(side * LINE_RATIO))
-    for element in elements:
-        x1, y1 = (int(v) for v in detections[element["no"]]["kutu"][:2])
-        cv2.putText(image_bgr, element["ad"], (x1, max(0, y1 - thick)), cv2.FONT_HERSHEY_SIMPLEX, thick / 2.5, NUMBER_COLOR, thick)
-    return image_bgr
-
-
 @app.post("/netlist")
 async def netlist_endpoint(file: UploadFile = File(...)):
     """Uçtan uca: tespit → yön → tel düğümleri → uç rolleri → OCR → SPICE (+ malzeme listesi, ngspice denetimi varsa).
@@ -250,10 +217,8 @@ async def netlist_endpoint(file: UploadFile = File(...)):
     model = get_model()
     image = await read_image(file)
     start = time.perf_counter()
-    detections, _ = detection.detect(model, image)
-    prepared = wires.wire_input(image)
-    analysis = {"goruntu": image, "tespitler": detections, "maske": prepared, "yazilar": ocr.read_texts(get_ocr(), image, detections),
-                "teller": {}}
+    analysis = pipeline.analyze(model, get_ocr(), image)
+    analysis.pop("kutulu")  # Neden: burada gösterilmiyor; bellekte tutulan analiz küçük kalsın.
     key = uuid.uuid4().hex
     _analyses[key] = analysis
     while len(_analyses) > MAX_ANALYSES:
@@ -279,17 +244,6 @@ def correct_endpoint(body: Corrections):
         raise HTTPException(400, str(error))
 
 
-def traced(analysis, detections):
-    """Tel düğümleri ve yön açıları; yalnız tür düzeltmesi değişince yeniden hesaplanır (bağlantı düzeltmesi anında yanıt versin)."""
-    classes, cached = tuple(d["sinif"] for d in detections), analysis["teller"]
-    if cached.get("siniflar") != classes:
-        yon = get_orientation()
-        nets = wires.extract_nets(analysis["goruntu"], detections, prepared=analysis["maske"])
-        angles = roles.element_angles(yon, analysis["goruntu"], detections, nets, analysis["maske"] < 128)
-        analysis["teller"] = cached = {"siniflar": classes, "dugumler": nets, "acilar": angles}
-    return cached["dugumler"], cached["acilar"]
-
-
 def edit_info(key, image, detections, nets, elements, role_map):
     """Düzeltme ekranının verisi: seçilebilir elemanlar (kutu, ad, değer), uçlar (konum, düğüm rengi) ve tür listesi."""
     named = {e["no"]: e for e in elements}
@@ -307,24 +261,14 @@ def edit_info(key, image, detections, nets, elements, role_map):
 
 def netlist_response(key, analysis, edits, start):
     """Analiz + düzeltmeler → /netlist ve /duzelt'in ortak yanıtı. Analizdeki özgün sonuç değişmez."""
-    image, texts = analysis["goruntu"], analysis["yazilar"]
-    detections = corrections.apply_classes(analysis["tespitler"], edits)
-    values = corrections.edited_values(detections, edits)
-    nets, angles = traced(analysis, detections)
-    nets = corrections.apply_links(nets, edits)
-    role_map = corrections.apply_flips(detections, roles.assign_roles(detections, nets, angles, analysis["maske"] < 128), edits)
-    result = netlist.build(detections, nets, role_map, texts, values=values)
-    objects, links = schematic.layout(detections, nets, role_map, (image.shape[1], image.shape[0]))
-    drawing = schematic.render(objects, links, result["elemanlar"], schematic.supply_labels(detections, nets, texts))
-    circuit = falstad.build(objects, links, result["elemanlar"], supply.terminal_supplies(detections, nets, texts)) if objects else None
-    warnings = result["uyarilar"] + ([] if get_orientation() is not None else ["Yön modeli yok: kutuplu elemanların uçları varsayıldı."])
-    canvas = draw_names(wires.draw_nets(image, detections, nets), detections, result["elemanlar"])
+    image, circuit = analysis["goruntu"], pipeline.build_circuit(analysis, get_orientation(), edits)
+    result, drawing = circuit["netlist"], circuit["sema"]
     return {"spice": result["spice"], "malzeme": netlist.bill_of_materials(result),
             "elemanlar": [{k: e.get(k) for k in ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")} for e in result["elemanlar"]],
-            "atlananlar": result["atlananlar"], "uyarilar": warnings, "ngspice": check_spice(result["spice"]),
-            "duzenle": edit_info(key, image, detections, nets, result["elemanlar"], role_map),
-            "falstad": circuit, "falstad_adresi": falstad.link(circuit) if circuit else None,
+            "atlananlar": result["atlananlar"], "uyarilar": circuit["uyarilar"], "ngspice": check_spice(result["spice"]),
+            "duzenle": edit_info(key, image, circuit["tespitler"], circuit["dugumler"], result["elemanlar"], circuit["roller"]),
+            "falstad": circuit["falstad"], "falstad_adresi": falstad.link(circuit["falstad"]) if circuit["falstad"] else None,
             "orijinal_jpeg_base64": encode_result_image(image),  # Neden: tarayıcı HEIC gösteremiyor
             "sema_png_base64": encode_png(drawing) if drawing is not None else None,
             "sema_boyut": [drawing.shape[1], drawing.shape[0]] if drawing is not None else None,
-            "sure_ms": round((time.perf_counter() - start) * 1000), "gorsel_jpeg_base64": encode_result_image(canvas)}
+            "sure_ms": round((time.perf_counter() - start) * 1000), "gorsel_jpeg_base64": encode_result_image(circuit["baglanti_gorseli"])}
