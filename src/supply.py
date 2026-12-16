@@ -12,6 +12,8 @@ GROUND_RE = re.compile(r"^(GND|GROUND|MASS|MASSE|VSS|0V)$", re.IGNORECASE)
 NAMED_RE = re.compile(r"^(\+?VCC|\+?VDD|\+VOLTS?|V\+|\+V)$", re.IGNORECASE)
 # Gerilimi yazılı besleme: "+12V", "-15V", "12V", "+12", "+9VDC". Birimsiz sayı ancak işaretliyse sayılır ("12" bacak no olabilir).
 VOLTAGE_RE = re.compile(r"^(?:([+-])(\d+(?:[.,]\d+)?)(?:V(?:DC)?)?|(\d+(?:[.,]\d+)?)V(?:DC)?)$", re.IGNORECASE)
+# İşaretli ve birimli gerilim: "+3.7V" (pil ayırt etmede; batteries_from_text).
+SIGNED_VOLTAGE_RE = re.compile(r"^\+\d+(?:[.,]\d+)?V$", re.IGNORECASE)
 # Bundan büyük gerilim (V) DC besleme sayılmaz. Neden 60: açık uçtaki "230V" şebeke gerilimidir (AC); şemalardaki DC beslemeler 3-48 V.
 MAX_SUPPLY = 60
 # Yazı ile açık uç arası en büyük uzaklık (yazı kutusunun uzun kenarının katı). Neden 1,5: doğrulama görüntülerinde besleme
@@ -31,6 +33,27 @@ def parse_supply(text):
         return None
     value = float((match[2] or match[3]).replace(",", ".")) * (-1 if match[1] == "-" else 1)
     return {"tur": "kaynak", "gerilim": value} if 0 < abs(value) <= MAX_SUPPLY else None
+
+
+def batteries_from_text(detections, texts):
+    """Yanında "+3.7V" gibi işaretli gerilim yazan kondansatörleri pile çevirir. Çıktı: yeni tespit listesi.
+
+    Neden: tek çizgi çiftli pil ile kondansatör aynı görünüyor, çizer farkı yazıyla belirtiyor. Koşullar: yazının en yakın elemanı o kondansatör
+    ve elemanın F birimli değeri ya da C adı yok. Neden işaret şart: "25V" kondansatörün dayanma gerilimi de olabilir (etiketlerde yaygın).
+    """
+    parts = [i for i, d in enumerate(detections) if d["sinif"] not in {"text", "junction", "crossover"}]
+    components = [detections[i] for i in parts]
+    named = {parts[m["eleman"]] for m in ocr.match_texts(texts, components)}
+    out = [dict(d) for d in detections]
+    for text in texts:
+        if not parts or not SIGNED_VOLTAGE_RE.match(ocr.normalize_text(text["metin"])):
+            continue
+        near = min(parts, key=lambda i: ocr.box_distance(text["kutu"], detections[i]["kutu"]))
+        x1, y1, x2, y2 = detections[near]["kutu"]
+        close = ocr.box_distance(text["kutu"], detections[near]["kutu"]) <= ocr.MAX_MATCH_DISTANCE * max(x2 - x1, y2 - y1)
+        if close and near not in named and detections[near]["sinif"].startswith("capacitor"):
+            out[near]["sinif"] = "voltage.battery"
+    return out
 
 
 def terminal_supplies(detections, nets, texts):

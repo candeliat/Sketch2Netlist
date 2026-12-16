@@ -127,6 +127,7 @@ def read_boxes(boxes, images, read, pad_ratio):
     texts, keys, crops = {}, [], []
 
     def flush():
+        """Biriken kırpıntıları okur ve listeleri boşaltır. Neden: hepsi birden belleğe sığmıyor."""
         for key, result in zip(keys, read(crops)):
             texts[key] = result
         keys.clear()

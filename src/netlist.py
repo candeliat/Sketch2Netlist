@@ -37,6 +37,12 @@ MODELS = {"DMOD": ".model DMOD D", "QNPN": ".model QNPN NPN(BF=100)", "QPNP": ".
 NGSPICE_ERRORS = (("bos_devre", r"pl_dvecs != null"), ("kisa_devre", r"shorted vcvs"), ("tekil_matris", r"singular matrix"),
                   ("dc_yolu_yok", r"no dc path"), ("zaman_adimi", r"timestep too small"),
                   ("yakinsamadi", r"iteration limit|no convergence"), ("sozdizimi", r"error(?! = \d)|unknown|unrecognized|syntax"))
+# Simülasyona girmeyen iki uçlu sınıfların uyarıda yazılan adları.
+SKIPPED_NAMES = {"other_component": "Tanınmayan bir eleman (ölçü aleti olabilir)", "switch": "Anahtar", "lamp": "Lamba"}
+THREE_PIN = {"transistor.bjt", "transistor.fet", "operational_amplifier"}
+# Her düğüme toprağa 1 TΩ ekler. Neden: boşta düğüm varken çözüm bulunabilsin; devre akımlarını ölçülebilir biçimde değiştirmez.
+# Hatayı gizlememesi için yalnız boşta düğüm varken ve uyarıyla eklenir.
+RSHUNT_LINE = ".options rshunt=1e12"
 # İdeal op-amp: girişler arası farkı 1e5 kazançla çıkışa veren bağımlı kaynak (besleme uçları yok sayılır).
 OPAMP_SUBCKT = (".subckt OPAMP arti eksi cikis", "E1 cikis 0 arti eksi 1e5", ".ends OPAMP")
 
@@ -62,7 +68,7 @@ def text_labels(texts, detections):
         if match["tur"] == "ad":
             label["ad"] = ocr.parse_reference(text)["ad"]
         else:
-            label["deger"] = ocr.parse_value(text)
+            label["deger"] = ocr.read_value(text, components[match["eleman"]]["sinif"])
     return labels
 
 
@@ -195,6 +201,7 @@ def unwired_elements(detections, nets):
     group = {i: i for i in range(len(detections))}
 
     def root(i):
+        """Elemanın öbek temsilcisi (birleşim-bul)."""
         while group[i] != i:
             i = group[i]
         return i
@@ -246,6 +253,10 @@ def build(detections, nets, roles, texts, use_supplies=True, values=None):
             skipped.append({"no": index, "sinif": det["sinif"]})
     sources, notes = supply_lines(supplies, names, elements, used)
     warnings += notes
+    warnings += open_circuit_warnings(skipped, linked["dugumler"], names)
+    floating = floating_warning(elements, sources)
+    params += [RSHUNT_LINE] if floating else []
+    warnings += floating
     return {"elemanlar": elements, "atlananlar": skipped, "uyarilar": warnings, "besleme": sources,
             "spice": spice_text(elements, skipped, params, warnings, sources)}
 
@@ -260,6 +271,52 @@ def spice_text(elements, skipped, params, warnings, sources=()):
     if "OPAMP" in tokens:
         lines += list(OPAMP_SUBCKT)
     return "\n".join(lines + [".op", ".end", ""])
+
+
+def floating_nodes(elements, sources):
+    """0 düğümüne doğru akım yolu olmayan SPICE düğümleri (sıralı liste). Kondansatör, transistör kapısı ve op-amp girişi doğru akım geçirmez.
+
+    Neden: SPICE bu düğümlerin gerilimini hesaplayamaz ("singular matrix"); çoğunlukla fotoğrafta kopuk kalan bir telin izidir.
+    """
+    links, nodes = [line.split()[1:3] for line in sources], {"0"}
+    for element in elements:
+        if element["satir"].startswith("*"):
+            continue
+        pins = dict(element["uclar"])
+        nodes |= set(element["satir"].split()[1:4]) if element["sinif"] in THREE_PIN else set(pins.values())
+        if element["sinif"] == "operational_amplifier":
+            links += [[pins["cikis"], "0"]] if "cikis" in pins else []
+        elif not element["sinif"].startswith("capacitor"):
+            conducting = [node for role, node in pins.items() if not (element["sinif"] == "transistor.fet" and role == "baz")]
+            links += [[conducting[0], other] for other in conducting[1:]]
+    grounded, size = {"0"}, 0
+    while len(grounded) != size:
+        size = len(grounded)
+        grounded |= {node for link in links if grounded & set(link) for node in link}
+    return sorted(nodes - grounded)
+
+
+def open_circuit_warnings(skipped, node_members, names):
+    """Simülasyona girmeyen ama iki ayrı düğüme bağlı elemanlar (ampermetre, anahtar, lamba) için uyarılar.
+
+    Neden: bu elemanlar netlistte olmadığından devre orada açık kalır; kullanıcı söylenmezse sıfır akımı okuma hatası sanır.
+    """
+    warnings = []
+    for item in skipped:
+        nodes = sorted({names[n] for n, members in node_members.items() if item["no"] in members and n in names})
+        if "neden" not in item and len(nodes) == 2:
+            warnings.append(f"{SKIPPED_NAMES.get(item['sinif'], item['sinif'])} simülasyona girmiyor; devre {nodes[0]} ile {nodes[1]} arasında açık kalıyor.")
+    return warnings
+
+
+def floating_warning(elements, sources):
+    """Topraktan kopuk düğüm varsa uyarı listesi (en çok bir metin): düğümler ve onlara bağlı elemanlar."""
+    floating = set(floating_nodes(elements, sources))
+    if not floating:
+        return []
+    names = sorted({e["ad"] for e in elements if not e["satir"].startswith("*") and floating & set(e["satir"].split()[1:4])})
+    return [f"Toprağa doğru akım yolu olmayan düğüm var: {', '.join(sorted(floating))} ({', '.join(names)}). Kopuk bir tel olabilir, bağlantıları "
+            "denetleyin. Simülasyon çözülebilsin diye bu düğümler 1 TΩ ile toprağa bağlandı (rshunt)."]
 
 
 def bill_of_materials(netlist):

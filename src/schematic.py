@@ -177,6 +177,7 @@ def connect_parts(objects, links):
     group = {(key, k): (key, k) for key, obj in objects.items() for k in range(len(obj["uclar"]))}
 
     def root(pin):
+        """Ucun öbek temsilcisi (birleşim-bul)."""
         while group[pin] != pin:
             pin = group[pin]
         return pin

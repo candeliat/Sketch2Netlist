@@ -3,8 +3,8 @@
 Kağıda elle çizilmiş elektrik devre şemalarının fotoğraflarını dijitalleştiren bir **Sayısal Görüntü İşleme** dönem projesi.
 Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısını (netlist) çıkarmak.
 
-> **Durum: geliştirme sürüyor.** Eleman tespiti, ön işleme, değer okuma ve bağlantı çıkarma çalışıyor. SPICE netlist üretimi
-> (Aşama 7) yazıldı, uçtan uca ölçümü sürüyor.
+> **Durum: geliştirme sürüyor.** Fotoğraftan SPICE netlistine ve temiz şemaya kadar bütün adımlar çalışıyor. Sonuç her fotoğrafta
+> kusursuz değil; hatalar uygulamadaki düzeltme ekranından elle giderilebiliyor.
 
 ![Eleman tespiti](docs/gorseller/tespit.jpg)
 
@@ -16,12 +16,13 @@ Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısı
 |---|---|---|
 | Klasik görüntü işleme | Perspektif ve gölge düzeltme, eşikleme, morfoloji | ✅ |
 | Eğittiğimiz model | YOLO26s ile 22 sınıfta eleman tespiti | ✅ |
-| Hazır sistem | OCR ile değer okuma (PaddleOCR) | ✅ |
+| Hazır sistem + ince ayar | OCR ile değer okuma (PaddleOCR) | ✅ |
 | Klasik görüntü işleme | Kablo bağlantılarını çıkarma (düğümler) | ✅ |
-| Eğittiğimiz model + kurallar | Eleman yönü ve uç rolleri, SPICE netlist | ⏳ |
+| Eğittiğimiz model + kurallar | Eleman yönü ve uç rolleri, SPICE netlist | ✅ |
 
 Arayüz: React Native / Expo uygulaması (web sürümünde denendi) + FastAPI sunucusu. Sekmeler: Elemanlar, Değerler, Bağlantılar,
-Netlist (SPICE metni, `.cir` indirme, malzeme listesi, ngspice kuruluysa çalışma noktası denetimi).
+Netlist (SPICE metni, `.cir` indirme, malzeme listesi, ngspice kuruluysa çalışma noktası denetimi, elle düzeltme, temiz şema ve
+[Falstad](https://www.falstad.com/circuit/) çıktısı). Adımları tek tek göstermek için ayrıca Streamlit arayüzü var.
 
 ## Sonuçlar
 
@@ -59,15 +60,20 @@ Tam tablo: [`outputs/esikleme_karsilastirma.csv`](outputs/esikleme_karsilastirma
 | Sistem | Kutular | Tam eşleşme | CER | Değer sayısal olarak doğru |
 |---|---|---|---|---|
 | EasyOCR | gerçek | 0,172 | 0,570 | 0,194 |
-| **PaddleOCR (kullanılan)** | gerçek | **0,593** | **0,195** | **0,596** |
-| PaddleOCR | YOLO'nun bulduğu | 0,565 | 0,237 | 0,581 |
+| PaddleOCR, hazır | gerçek | 0,593 | 0,195 | 0,596 |
+| PaddleOCR, hazır | YOLO'nun bulduğu | 0,565 | 0,237 | 0,581 |
+| **PaddleOCR, ince ayarlı + bağlamlı çözme (kullanılan)** | gerçek | **0,789** | **0,103** | **0,874** |
+| **PaddleOCR, ince ayarlı + bağlamlı çözme (kullanılan)** | YOLO'nun bulduğu | **0,742** | **0,151** | **0,834** |
 
-Düzeltme kuralları yalnız eğitim çizerlerinin okumalarında geliştirildi; testte değer doğruluğunu 0,468'den 0,596'ya çıkardı.
+Düzeltme kuralları yalnız eğitim çizerlerinin okumalarında geliştirildi; hazır modelin testteki değer doğruluğunu 0,468'den 0,596'ya
+çıkardı. Bağlamlı çözme, yazının yanındaki elemana uymayan okumalarda (direncin yanında farad gibi) sıradaki olası okumaya bakar.
 Tam tablo: [`outputs/ocr_sonuclari.csv`](outputs/ocr_sonuclari.csv).
 
 ### Bilinen sınırlar
-- El yazısı değerlerin yaklaşık %40'ı yanlış okunuyor ya da değere çevrilemiyor; en sık sorun `Ω` ve `µ`.
-- ".01µF" ve "470" gibi birimsiz sayılar henüz değer sayılmıyor.
+- El yazısı değerlerin yaklaşık %17'si yanlış okunuyor ya da değere çevrilemiyor.
+- Ampermetre ve voltmetre için ayrı sınıf yok; "diğer eleman" olarak bulunuyor ve netliste girmiyor.
+- Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor.
+- Eğik açıyla çekimde (perspektif) düzeltme uygulamada kapalı; kâğıda tam tepeden çekin. Yan ve hafif dönük fotoğraf düzeltiliyor.
 - Op-amp testte zayıf (recall 0,15); çoğu entegre devre sanılıyor.
 - Kareli kağıdın çizgileri maskede kalabiliyor; düz beyaz kağıt önerilir.
 - Koyu zemine açık renkle yapılan çizimlerde eşikleme çalışmıyor.
@@ -85,6 +91,15 @@ pip install -r requirements.txt
 ```
 
 `requirements.txt` içindeki OpenCV notunu okuyun.
+
+### Modeller
+
+Repoda yalnız tespit modeli (`models/best.pt`) var. Diğer ikisi boyutları yüzünden repoda değil:
+
+| Dosya | Ne işe yarar | Yoksa | Nasıl üretilir |
+|---|---|---|---|
+| `models/yon.pt` (11 MB) | Eleman yönü (kutuplar, transistör uçları) | Uçlar varsayılır, uyarı yazılır | `notebooks/kaggle_9_yon.ipynb` |
+| `models/ocr_ince_ayar/` (76 MB) | El yazısına ince ayarlı OCR | Hazır model kullanılır, okuma belirgin kötüleşir | `notebooks/kaggle_6_ocr_egitim.ipynb` |
 
 ## Kullanım
 
@@ -119,6 +134,7 @@ dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı 
 | `server/` | Mobil uygulamanın konuştuğu FastAPI sunucusu |
 | `mobile/` | Expo uygulaması |
 | `notebooks/`, `kaggle/` | Veri hazırlama, eğitim ve karşılaştırma not defterleri |
+| `tests/` | Model gerektirmeyen kural testleri (`python -m unittest discover tests`) |
 | `models/` | Eğitilmiş model (`best.pt`) |
 | `outputs/` | Sonuç tabloları ve grafikler |
 

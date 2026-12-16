@@ -166,7 +166,7 @@ async def detect_endpoint(file: UploadFile = File(...)):
     model = get_model()
     image = await read_image(file)
     start = time.perf_counter()
-    detections, plotted = detection.detect(model, image)
+    image, detections, plotted, _ = pipeline.detect_upright(model, get_ocr(), image)
     return {"tespitler": detections, "sinif_sayilari": detection.count_by_class(detections),
             "toplam": len(detections), "sure_ms": round((time.perf_counter() - start) * 1000),
             "boyut": [image.shape[1], image.shape[0]], "gorsel_jpeg_base64": encode_result_image(plotted)}
@@ -181,7 +181,7 @@ async def values_endpoint(file: UploadFile = File(...)):
     model = get_model()
     image = await read_image(file)
     start = time.perf_counter()
-    detections, _ = detection.detect(model, image)
+    image, detections, _, _ = pipeline.detect_upright(model, get_ocr(), image)
     texts = ocr.read_texts(get_ocr(), image, detections)
     rows, unmatched = ocr.assign_values(texts, detections)
     n_components = sum(d["sinif"] not in ocr.NOT_COMPONENTS for d in detections)
@@ -200,7 +200,7 @@ async def connections_endpoint(file: UploadFile = File(...)):
     model = get_model()
     image = await read_image(file)
     start = time.perf_counter()
-    detections, _ = detection.detect(model, image)
+    image, detections, _, _ = pipeline.detect_upright(model, get_ocr(), image)
     result = wires.extract_nets(image, detections)
     summary = wires.net_summary(detections, result)
     canvas = draw_numbers(wires.draw_nets(image, detections, result), summary["elemanlar"])

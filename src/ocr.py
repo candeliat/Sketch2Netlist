@@ -28,7 +28,7 @@ SAME_CHARS = str.maketrans({"Ω": "Ω", "μ": "µ", "，": ",", "．": ".", "�
 # SI ön ekleri. P piko sayılır (eğitim etiketlerinde "22P" gibi 80 yazı var, peta anlamsız). K ve k ikisi de kilo: el yazısında ayırt edilemiyor, devre şemalarında kelvin geçmiyor.
 PREFIXES = {"p": 1e-12, "P": 1e-12, "n": 1e-9, "µ": 1e-6, "u": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
 UNITS = {"Ω": "Ω", "ohm": "Ω", "Ohm": "Ω", "R": "Ω", "F": "F", "f": "F", "H": "H", "V": "V", "v": "V", "A": "A", "W": "W", "Hz": "Hz"}
-NUMBER = r"(?P<sign>[+-]?)(?P<int>\d+)(?:[.,](?P<frac>\d+))?"
+NUMBER = r"(?P<sign>[+-]?)(?:(?P<int>\d+)(?:[.,](?P<frac>\d+))?|[.,](?P<only>\d+))"  # "4.7", "47" ya da ".47" (".47µF" etiketlerde yaygın)
 VALUE_RE = re.compile(rf"^{NUMBER}(?P<prefix>[pPnµumkKMG]?)(?P<unit>Ω|ohm|Ohm|R|F|f|Hz|H|V|v|A|W)?$")
 # 4k7, 2n2, 4R7 gibi ön ekin ondalık ayırıcı olduğu yazım. Neden en çok 2 hane: 1N4148 gibi parça adları değer sanılmasın.
 INFIX_RE = re.compile(r"^(?P<int>\d{1,3})(?P<prefix>[pnµukKMR])(?P<frac>\d{1,2})(?P<unit>Ω|F|H)?$")
@@ -50,6 +50,14 @@ MISREAD_RULES = [(re.compile(pattern), fixed) for pattern, fixed in (
 # Hiç rakam içermeyen okumalar ("lok" → 10k) yalnız bu eklerle düzeltilir. Neden: "OR", "SR" gibi gerçek yazılar bozulmasın.
 LETTER_ONLY_RE = re.compile(r"^([OolIisSzZ]+)([kK]|[nuµp]F|[nuµp]f)$|^([lIi][OolIisSzZ]+)(R)$")
 
+# Birimsiz sayılar (parse_bare). Eğitim etiketlerinde dirence en yakın birimsiz sayılar çoğunlukla değer (470, 100, 330, 220); 1-16 arası
+# ise entegre bacak numarası. Neden 20: bacak numaraları bunun altında. Kondansatörde yalnız ondalıklı küçük sayılar ("0,1", ".047").
+BARE_RE = re.compile(r"^(?:\d+(?:[.,]\d+)?|[.,]\d+)$")
+MIN_BARE_OHM = 20
+# Birimsiz sayıda en çok bu kadar anlamlı rakam olabilir. Neden 2: standart direnç değerleri (E24: 47, 560, 4.7) iki rakamlıdır;
+# OCR "680Ω"yi "6808", "100Ω"yi "1009" okuyor, bu kural onları eliyor.
+MAX_BARE_DIGITS = 2
+MAX_BARE_MICROFARAD = 10  # Neden: "0,22", "4,7" µF yazımı; daha büyüğü pF da olabilir, belirsiz.
 # Eleman sınıfı → kabul edilen birim. Neden: en yakın eleman yanlış olabilir, ama farad bir dirence ait olamaz.
 CLASS_UNIT = {"resistor": "Ω", "capacitor.unpolarized": "F", "capacitor.polarized": "F", "inductor": "H",
               "voltage.dc": "V", "voltage.ac": "V", "voltage.battery": "V"}
@@ -150,6 +158,7 @@ def read_paddle_topk(model, crops):
     original, captured = predictor.post_op, []
 
     def hook(pred, **kwargs):
+        """Olasılık tablosunu sıkıştırıp saklar, sonra özgün çözücüyü çağırır."""
         captured.extend(ctc.compress(p) for p in np.asarray(pred[0]))
         return original(pred, **kwargs)
 
@@ -256,7 +265,7 @@ def parse_strict(text):
     match = VALUE_RE.match(text)
     if not match or not (match["prefix"] or match["unit"]):
         return None
-    number = float(f"{match['sign']}{match['int']}.{match['frac'] or 0}")
+    number = float(f"{match['sign']}{match['int'] or 0}.{match['frac'] or match['only'] or 0}")
     unit = UNITS[match["unit"]] if match["unit"] else None
     if match["sign"] and unit != "V":  # Neden: işaret yalnız gerilimlerde anlamlı (+5V, -12V).
         return None
@@ -281,6 +290,29 @@ def parse_value(text):
         return None
     match = re.match(r"^([+-]?[\dOoQDlI|iZzSsB.,]+)(.*)$", text)
     return parse_strict(apply_rules(match[1].translate(DIGIT_LOOKALIKES) + match[2], MISREAD_RULES)) if match else None
+
+
+def parse_bare(text, class_name):
+    """Birimsiz sayıyı elemanın sınıfına göre değere çevirir: direncin yanındaki "470" → 470 Ω, kondansatörün yanındaki "0,1" → 0,1 µF.
+
+    Çıktı: parse_strict ile aynı ya da None. Küçük tam sayılar değer sayılmaz (entegre bacak numarası olabilir).
+    """
+    match = BARE_RE.match(normalize_text(text))
+    number = float(match[0].replace(",", ".")) if match else 0
+    digits = re.sub(r"[.,]", "", match[0]).strip("0") if match else ""
+    if number <= 0 or len(digits) > MAX_BARE_DIGITS:
+        return None
+    decimal = not match[0].isdigit()
+    if class_name == "resistor" and (decimal or number >= MIN_BARE_OHM):
+        return {"value": number, "unit": "Ω", "prefix": ""}
+    if class_name.startswith("capacitor") and decimal and number <= MAX_BARE_MICROFARAD:
+        return {"value": number * PREFIXES["µ"], "unit": "F", "prefix": "µ"}
+    return None
+
+
+def read_value(text, class_name):
+    """Bir elemana bağlanmış yazının değeri: birimliyse parse_value, değilse parse_bare."""
+    return parse_value(text) or parse_bare(text, class_name)
 
 
 def same_value(a, b, tolerance=1e-6):
@@ -365,6 +397,27 @@ def assign_global(pairs):
     return [(texts[r], *slots[c], distance[(texts[r], *slots[c])]) for r, c in zip(rows, cols) if c < len(slots)]
 
 
+def bare_matches(texts, components, matches, max_distance=MAX_MATCH_DISTANCE):
+    """Boşta kalan birimsiz sayıları, en yakın elemanları direnç ya da kondansatörse ve değeri yoksa ona bağlar: [(i, j, "deger", uzaklık)].
+
+    Neden ikinci geçiş: birimli yazılar önce yerleşsin. Neden yalnız en yakın eleman: başka bir elemanın numarası alınmasın.
+    """
+    used, filled = {m[0] for m in matches}, {m[1] for m in matches if m[2] == "deger"}
+    found = []
+    for i, text in enumerate(texts):
+        if i in used or not components or not BARE_RE.match(normalize_text(text["metin"])):
+            continue
+        j = min(range(len(components)), key=lambda k: box_distance(text["kutu"], components[k]["kutu"]))
+        x1, y1, x2, y2 = components[j]["kutu"]
+        distance = box_distance(text["kutu"], components[j]["kutu"])
+        if j not in filled and distance <= max_distance * max(x2 - x1, y2 - y1) and parse_bare(text["metin"], components[j]["sinif"]):
+            found.append((distance, i, j))
+    chosen = {}
+    for distance, i, j in sorted(found):
+        chosen.setdefault(j, (i, j, "deger", distance))
+    return list(chosen.values())
+
+
 def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTANCE, method=MATCH_METHOD):
     """Yazıları elemanlara atar.
 
@@ -374,6 +427,7 @@ def match_texts(texts, components, metric="kenar", max_distance=MAX_MATCH_DISTAN
     """
     pairs = candidate_pairs(texts, components, metric, max_distance)
     chosen = assign_global(pairs) if method == "genel" else assign_greedy(pairs)
+    chosen = chosen + bare_matches(texts, components, chosen, max_distance)
     return [{"yazi": i, "eleman": j, "tur": kind, "uzaklik": round(d, 1)} for i, j, kind, d in sorted(chosen)]
 
 
@@ -422,7 +476,7 @@ def assign_values(texts, detections):
         comp, text = components[match["eleman"]], texts[match["yazi"]]
         row = rows.setdefault(match["eleman"], {"sinif": comp["sinif"], "kutu": comp["kutu"], "ad": None, "deger": None, "yazilar": []})
         row[match["tur"]] = parse_reference(text["metin"])["ad"] if match["tur"] == "ad" else \
-            format_value(parse_value(text["metin"]), comp["sinif"])
+            format_value(read_value(text["metin"], comp["sinif"]), comp["sinif"])
         row["yazilar"].append(text)
     ordered = sorted(rows.values(), key=lambda r: (r["sinif"], r["ad"] or "~"))  # "~": adsızlar sınıfın sonuna gelsin
     used = {m["yazi"] for m in matches}

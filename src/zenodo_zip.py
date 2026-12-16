@@ -42,19 +42,24 @@ class RemoteZip(io.RawIOBase):
     pos = 0
 
     def seekable(self):
+        """zipfile konum değiştirebildiğimizi bilsin."""
         return True
 
     def readable(self):
+        """Dosya okunabilir."""
         return True
 
     def tell(self):
+        """Şu anki konum (bayt)."""
         return self.pos
 
     def seek(self, offset, whence=0):
+        """Konumu değiştirir; ağ isteği yapmaz. Çıktı: yeni konum."""
         self.pos = {0: offset, 1: self.pos + offset, 2: ZIP_SIZE + offset}[whence]
         return self.pos
 
     def readinto(self, buffer):
+        """Tampon kadar baytı aralık isteğiyle okuyup tampona yazar. Çıktı: okunan bayt sayısı."""
         n = min(len(buffer), ZIP_SIZE - self.pos)
         if n <= 0:
             return 0

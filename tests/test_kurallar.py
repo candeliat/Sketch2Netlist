@@ -1,0 +1,122 @@
+"""Kural testleri: model gerektirmeyen bölümler (değer okuma, besleme, düzeltme, netlist, fotoğraf denetimi).
+
+Çalıştırma (proje kökünden): python -m unittest discover tests
+Neden unittest: Python ile geliyor, ek paket istemiyor. Model isteyen ölçümler Kaggle not defterlerinde.
+"""
+import sys
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src import corrections, netlist, ocr, photo_check, supply, upright  # noqa: E402
+
+
+def part(cls, x, y, w=60, h=30):
+    """Verilen köşede bir tespit."""
+    return {"sinif": cls, "guven": 0.9, "kutu": [x, y, x + w, y + h]}
+
+
+def label(text, x, y):
+    """Verilen köşede okunmuş bir yazı."""
+    return {"metin": text, "guven": 0.9, "kutu": [x, y, x + 30, y + 15]}
+
+
+class Values(unittest.TestCase):
+    """Değer ayrıştırma (src/ocr.py)."""
+
+    def test_units(self):
+        """Birimli yazımlar doğru sayıya çevrilir."""
+        for text, number in {"4.7k": 4700, "4k7": 4700, "100nF": 1e-7, ".01µF": 1e-8, "+12V": 12, "2,2k": 2200}.items():
+            self.assertAlmostEqual(ocr.parse_value(text)["value"], number, delta=number * 1e-9, msg=text)
+
+    def test_bare_numbers(self):
+        """Birimsiz sayı yalnız uygun elemanda ve standart değer biçimindeyse kabul edilir."""
+        self.assertEqual(ocr.read_value("470", "resistor")["value"], 470)
+        self.assertAlmostEqual(ocr.read_value("0,1", "capacitor.unpolarized")["value"], 1e-7)
+        for text, cls in (("6808", "resistor"), ("7", "resistor"), ("0", "resistor"), ("470", "diode"), ("8", "capacitor.unpolarized")):
+            self.assertIsNone(ocr.read_value(text, cls), f"{text} {cls}")
+
+    def test_pin_numbers_stay_free(self):
+        """Entegrenin yanındaki sayı, uzaktaki dirence değer olarak bağlanmaz."""
+        parts = [part("integrated_circuit", 100, 100, 80, 80), part("resistor", 200, 100)]
+        self.assertEqual(ocr.match_texts([label("22", 150, 182)], parts), [])
+
+
+class Batteries(unittest.TestCase):
+    """Yazıdan pil ayırt etme (src/supply.py)."""
+
+    def test_signed_voltage(self):
+        """"+3.7V" pile çevirir; "25V" ya da C adı olan kondansatöre dokunmaz."""
+        parts = [part("capacitor.unpolarized", 100, 100)]
+        kind = lambda *texts: supply.batteries_from_text(parts, [label(t, 100, 135) for t in texts])[0]["sinif"]
+        self.assertEqual(kind("+3.7V"), "voltage.battery")
+        self.assertEqual(kind("25V"), "capacitor.unpolarized")
+        self.assertEqual(kind("+5V", "C1"), "capacitor.unpolarized")
+
+
+class Corrections(unittest.TestCase):
+    """Elle düzeltme denetimi (src/corrections.py)."""
+
+    def test_invalid(self):
+        """Bilinmeyen tür ve 0 Ω reddedilir, 0 V kabul edilir."""
+        with self.assertRaises(ValueError):
+            corrections.check_kinds([{"tur": "yok"}])
+        self.assertIsNone(corrections.typed_value("0", "resistor"))
+        self.assertEqual(corrections.typed_value("0", "voltage.dc")["value"], 0)
+        self.assertEqual(corrections.typed_value("470", "resistor")["value"], 470)
+
+
+class Floating(unittest.TestCase):
+    """Topraktan kopuk düğüm uyarısı (src/netlist.py)."""
+
+    def test_floating(self):
+        """Kondansatörün arkasında kalan düğüm bulunur, dirençle bağlı olan bulunmaz."""
+        row = lambda name, cls, a, b: {"ad": name, "sinif": cls, "uclar": {"u1": a, "u2": b}, "satir": f"{name} {a} {b} 1"}
+        elements = [row("R1", "resistor", "N1", "0"), row("C1", "capacitor.unpolarized", "N1", "N2"), row("R2", "resistor", "N2", "N3")]
+        self.assertEqual(netlist.floating_nodes(elements, []), ["N2", "N3"])
+        self.assertEqual(netlist.floating_nodes(elements, ["V1 N3 0 5"]), [])
+
+
+class OpenCircuit(unittest.TestCase):
+    """Simülasyona girmeyen eleman uyarısı (src/netlist.py)."""
+
+    def test_switch(self):
+        """İki düğüm arasındaki anahtar için uyarı çıkar; tek düğüme değen için çıkmaz."""
+        skipped, names = [{"no": 3, "sinif": "switch"}], {1: "N1", 2: "N2"}
+        self.assertIn("N1 ile N2", netlist.open_circuit_warnings(skipped, {1: [0, 3], 2: [3, 4]}, names)[0])
+        self.assertEqual(netlist.open_circuit_warnings(skipped, {1: [0, 3]}, names), [])
+
+
+class Photo(unittest.TestCase):
+    """Fotoğraf denetimi ve dikleştirme (src/photo_check.py, src/upright.py)."""
+
+    def setUp(self):
+        """Beyaz kâğıtta tek siyah dikdörtgen çizim."""
+        self.image = np.full((1000, 1200, 3), 200, np.uint8)
+        cv2.rectangle(self.image, (200, 200), (1000, 800), (30, 30, 30), 4)
+        self.parts = [part("resistor", 400, 185)]
+
+    def test_warnings(self):
+        """Net fotoğraf uyarısız; boş, bulanık, karanlık ve küçük olanlar uyarılı."""
+        check = photo_check.photo_warnings
+        self.assertEqual(check(self.image, self.parts), [])
+        self.assertIn("bulunamadı", check(self.image, [])[0])
+        self.assertIn("bulanık", check(cv2.GaussianBlur(self.image, (0, 0), 4), self.parts)[0])
+        self.assertIn("karanlık", check((self.image * 0.3).astype(np.uint8), self.parts)[0])
+        self.assertIn("küçük", check(self.image[:600, :700], self.parts)[0])
+
+    def test_tilt(self):
+        """Ölçülen eğim kadar döndürmek çizgiyi yatay yapar (işaret doğru)."""
+        tilt = upright.wire_tilt([((0, 0), (100, 17.6)), ((100, 0), (82.4, 100))])
+        self.assertAlmostEqual(tilt, 10, delta=0.2)
+        line = np.full((400, 400, 3), 255, np.uint8)
+        cv2.line(line, (100, 183), (300, 218), (0, 0, 0), 3)
+        rows = np.where(upright.rotate(line, tilt).min(axis=(1, 2)) < 100)[0]
+        self.assertLess(rows.max() - rows.min(), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

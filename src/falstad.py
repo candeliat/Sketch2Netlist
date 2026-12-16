@@ -112,6 +112,7 @@ def connections_match(wires, pins):
     group = {}
 
     def root(p):
+        """Noktanın öbek temsilcisi (birleşim-bul)."""
         group.setdefault(p, p)
         while group[p] != p:
             p = group[p]

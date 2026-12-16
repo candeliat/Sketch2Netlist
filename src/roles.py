@@ -66,6 +66,7 @@ def facing(points, box, direction):
     cx, cy = center(box)
 
     def score(item):
+        """Ucun istenen yöne yakınlığı: merkezden uca birim vektörle yönün iç çarpımı."""
         x, y = item[1]
         norm = math.hypot(x - cx, y - cy) or 1.0
         return ((x - cx) * direction[0] + (y - cy) * direction[1]) / norm

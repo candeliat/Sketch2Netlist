@@ -9,8 +9,15 @@ import math
 
 from src import netlist, ocr
 
+KINDS = {"sinif", "deger", "bagla", "ayir", "cevir"}  # Tanınan düzeltme türleri.
 # Kullanıcının seçebileceği sınıflar: netlistte karşılığı olanlar, toprak ve simülasyona girmeyen ama çizilenler.
 CLASSES = [*netlist.SPICE_PREFIX, "gnd", "terminal", "switch", "lamp", "integrated_circuit", "logic_gate"]
+
+
+def check_kinds(edits):
+    """Tanınmayan düzeltme türünde ValueError. Neden: sessizce yok sayılırsa kullanıcı düzeltmenin uygulandığını sanır."""
+    if any(edit.get("tur") not in KINDS for edit in edits):
+        raise ValueError("Bilinmeyen düzeltme türü.")
 
 
 def element_index(value, detections):
@@ -40,7 +47,9 @@ def typed_value(text, class_name):
     if unit is None:
         return None
     value = ocr.parse_value(text) or ocr.parse_strict(ocr.normalize_text(text) + unit)
-    return value if value and ocr.value_fits_class(value, class_name) else None
+    if value is None or not ocr.value_fits_class(value, class_name):
+        return None
+    return value if value["value"] != 0 or unit == "V" else None  # Neden: 0 Ω, 0 F, 0 H elemanı kısa devre ya da boşluk yapar.
 
 
 def edited_values(detections, edits):
