@@ -52,7 +52,9 @@ PINS_VERTICAL = {"voltage.dc", "voltage.ac", "voltage.battery"}
 AXIS_MARGIN = 1.05       # Çokgenin eni/boyu bu kadar farklı yapılır; hazır kod yalnız hangisinin uzun olduğuna bakıyor.
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
-WIRE_INPUT = os.environ.get("WIRES_INPUT", "ikili_temiz")
+# "renkli_temiz" (Aşama 7b): en koyu kanal + kalem rengine göre ayıklama + defter çizgisi silme. 14 yerel doğrulama görüntüsünde
+# F1 gerçek kutu 0,774 → 0,828, YOLO 0,698 → 0,795.
+WIRE_INPUT = os.environ.get("WIRES_INPUT", "renkli_temiz")
 # Düğüm renklerinin OpenCV ton aralığı. Neden 15-165: kırmızı (0 ve 179 çevresi) bağlanmayan uçlara ayrıldı.
 NET_HUE_MIN, NET_HUE_MAX = 15, 165
 NET_COLORS = 24      # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
@@ -181,16 +183,19 @@ def to_components(detections, use_crossover=USE_CROSSOVER, dropped=None):
 
 def wire_input(image_bgr, source=WIRE_INPUT):
     """Tel çıkarıcıya verilecek gri görüntü. "ikili": Aşama 3 ikilisi (mürekkep 0, kâğıt 255), "ikili_temiz": defter çizgileri
-    silinmiş ikili, "gri": düz gri görüntü.
+    silinmiş ikili, "renkli_temiz": aynısı, ama en koyu kanaldan ve kalem rengiyle ayıklanmış, "gri": düz gri görüntü.
 
     Neden ikili de var: Aşama 3'te gölge düzeltmeli eşikleme bizim katkımız; çizgili defter kâğıdında hazır eşiklemeden
     iyi olup olmadığı doğrulamada ölçülür.
     """
-    gray = preprocessing.to_gray(image_bgr)
+    colored = source == "renkli_temiz"
+    gray = preprocessing.darkest_channel(image_bgr) if colored else preprocessing.to_gray(image_bgr)
     if source == "gri":
         return gray
     ink = preprocessing.binarize(gray)
-    if source == "ikili_temiz":  # defter çizgileri silinmiş ikili (çizgili kâğıt için)
+    if colored:
+        ink = preprocessing.keep_pen_color(ink, image_bgr)
+    if source in ("ikili_temiz", "renkli_temiz"):  # defter çizgileri silinmiş ikili (çizgili kâğıt için)
         ink = preprocessing.remove_rulings(ink)
     return np.where(ink > 0, 0, 255).astype(np.uint8)
 

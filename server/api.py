@@ -24,8 +24,9 @@ from src import detection, netlist, ocr, orientation, roles, schematic, wires  #
 RESULT_MAX_SIDE = 1600
 # Geri gönderilen JPEG kalitesi. Neden: 85 kutu yazılarını okunur bırakıp boyutu küçük tutuyor.
 RESULT_JPEG_QUALITY = 85
-# Kabul edilen en büyük yükleme (bayt). Neden: yanlışlıkla dev dosya gönderilip belleğin dolmasını önlemek.
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+# Kabul edilen en büyük yükleme (bayt). Neden: yanlışlıkla dev dosya gönderilip belleğin dolmasını önlemek; 48-50 MP telefon
+# JPEG'leri 25 MB'ı aşabildiği için 50.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 # Değerler görselindeki çizim rengi (BGR) ve görselin uzun kenarına göre çizgi kalınlığı. Neden oran: fotoğraf boyutu değişken.
 MATCH_COLOR = (200, 60, 0)
@@ -119,7 +120,7 @@ async def read_image(file):
     """Yüklenen dosyayı BGR görüntüye çevirir; çok büyükse 413, okunamıyorsa 400 döner."""
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Dosya çok büyük.")
+        raise HTTPException(413, f"Dosya çok büyük (en çok {MAX_UPLOAD_BYTES // 1024 ** 2} MB).")
     try:
         return detection.read_upload_image(data)
     except Exception:
@@ -254,6 +255,7 @@ async def netlist_endpoint(file: UploadFile = File(...)):
     return {"spice": result["spice"], "malzeme": netlist.bill_of_materials(result),
             "elemanlar": [{k: e.get(k) for k in ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")} for e in result["elemanlar"]],
             "atlananlar": result["atlananlar"], "uyarilar": warnings, "ngspice": check_spice(result["spice"]),
+            "orijinal_jpeg_base64": encode_result_image(image),  # Neden: tarayıcı HEIC gösteremiyor
             "sema_png_base64": encode_png(drawing) if drawing is not None else None,
             "sema_boyut": [drawing.shape[1], drawing.shape[0]] if drawing is not None else None,
             "sure_ms": round((time.perf_counter() - start) * 1000), "gorsel_jpeg_base64": encode_result_image(canvas)}

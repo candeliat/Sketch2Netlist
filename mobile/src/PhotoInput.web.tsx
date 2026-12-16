@@ -8,6 +8,8 @@ import { PhotoInputProps, styles } from './photoInputShared';
 const CAPTURE_JPEG_QUALITY = 0.9;
 // İstenen kamera çözünürlüğü. Neden 1920: model 1280'de çalışıyor; daha azında küçük yazılar okunmuyor.
 const CAMERA_IDEAL_WIDTH = 1920;
+// iPhone fotoğraf uzantıları. Neden ayrıca: Windows'ta tarayıcı bu dosyaların türünü boş bırakıyor, image/* süzgecine takılıyorlar.
+const HEIC_NAME = /\.hei[cf]$/i;
 
 /** İki alan: dosya bırakılabilen/seçilebilen yükleme alanı ve canlı kamera görüntüsüyle çekme alanı. */
 export function PhotoInput({ onPhoto, onError, disabled }: PhotoInputProps) {
@@ -32,7 +34,7 @@ export function PhotoInput({ onPhoto, onError, disabled }: PhotoInputProps) {
 /** Dosya bırakma ya da tıklayıp seçme alanı. Seçilen dosya için tarayıcıda geçici bir adres (blob:) üretir. */
 function UploadArea({ onPhoto, disabled }: { onPhoto: (uri: string) => void; disabled?: boolean }) {
   const [hover, setHover] = useState(false);
-  const take = (file?: File) => file && file.type.startsWith('image/') && onPhoto(URL.createObjectURL(file));
+  const take = (file?: File) => file && (file.type.startsWith('image/') || HEIC_NAME.test(file.name)) && onPhoto(URL.createObjectURL(file));
   return (
     <label style={{ flex: 1, display: 'flex', opacity: disabled ? 0.5 : 1, cursor: 'pointer' }}
       onDragOver={(e) => { e.preventDefault(); setHover(true); }} onDragLeave={() => setHover(false)}
@@ -41,7 +43,7 @@ function UploadArea({ onPhoto, disabled }: { onPhoto: (uri: string) => void; dis
         <Text style={styles.title}>Fotoğraf yükle</Text>
         <Text style={styles.hint}>Dosyayı buraya bırakın ya da tıklayıp seçin</Text>
       </View>
-      <input type="file" accept="image/*" disabled={disabled} style={{ display: 'none' }} aria-label="Fotoğraf dosyası"
+      <input type="file" accept="image/*,.heic,.heif" disabled={disabled} style={{ display: 'none' }} aria-label="Fotoğraf dosyası"
         onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
     </label>
   );

@@ -15,14 +15,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from src import netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
+from src import detection, netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
 
 OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
 INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
-# Ölçülen ayarlar: (kesişen telleri birleştir, iç içe kutuları ayıkla, besleme yazılarını kullan, uç eksenini tellerden belirle).
-# İlk üçünün birer birer katkısı önceki koşuda ölçüldü (outputs/kaggle10_son); "" = uygulamadaki hâl.
-VARIANTS = {"-onceki": (True, True, True, False), "": (True, True, True, True)}
+# Ölçülen ayarlar: tel çıkarıcının girdi görüntüsü (wires.wire_input). Önceki eklemelerin katkısı önceki koşularda ölçüldü
+# (outputs/kaggle10_son, kaggle10_uc); "" = uygulamadaki hâl.
+VARIANTS = {"-onceki": "ikili_temiz", "": "renkli_temiz"}
 NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
 # Boşta düğüm deneyi: her düğümden 0'a 1 TΩ. Neden: kopuk tel yüzünden çözülemeyen devreleri diğer hatalardan ayırır;
 # direnç gerçek akımları değiştirmeyecek kadar büyük. Yalnız ölçümde kullanılır, kullanıcıya verilen netliste yazılmaz.
@@ -56,18 +56,26 @@ def run_one(image, dets, prepared, angles, nets, texts, use_supplies=True):
 
 
 def run_variants(image, dets, prepared, model, texts):
-    """Aynı görüntüde VARIANTS'taki her ayarla netlist. Çıktı: {ek: (kayıt, spice)}. Aynı tel ayarı bir kez hesaplanır."""
-    out, nets = {}, {}
+    """Aynı görüntüde VARIANTS'taki her ayarla netlist. prepared: {girdi adı: görüntü}. Çıktı: {ek: (kayıt, spice)}."""
+    out = {}
     try:
         angles = orientation.predict_angles(model, image, dets) if model is not None else {}
-        for name, (bridge, nested, supplies, fit) in VARIANTS.items():
-            if (bridge, nested, fit) not in nets:
-                nets[bridge, nested, fit] = wires.extract_nets(image, dets, prepared=prepared, bridge=bridge, nested=nested,
-                                                                fit_pins=fit)
-            out[name] = run_one(image, dets, prepared, angles, nets[bridge, nested, fit], texts, supplies)
+        for name, source in VARIANTS.items():
+            nets = wires.extract_nets(image, dets, prepared=prepared[source])
+            out[name] = run_one(image, dets, prepared[source], angles, nets, texts)
     except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
         return {name: ({"hata": repr(error)[:300]}, None) for name in VARIANTS}
     return out
+
+
+def detect_boxes():
+    """YOLO kutuları: düz (önceki ölçümlerle aynı) ve uygulamadaki ölçek düzeltmeli. Çıktı: yolo_kutular.json, yolo_olcek_kutular.json."""
+    wires_eval.run_yolo()
+    weights = next(p for p in INPUT.rglob("best.pt") if "egitim_ciktilari" in str(p))
+    model, out, ocr_eval.DATA = detection.load_model(weights), {}, wires_eval.DATA
+    for row in pd.read_csv(OUT / "goruntuler.csv").itertuples():
+        out[row.yolo_name] = detection.detect(model, ocr_eval.load_image(row))[0]
+    (OUT / "yolo_olcek_kutular.json").write_text(json.dumps(out), encoding="utf-8")
 
 
 def build_all():
@@ -80,13 +88,16 @@ def build_all():
     model = orientation.load_model(weights) if weights else None
     print("yön modeli:", weights or "YOK (roller varsayılan)", flush=True)
     images = pd.read_csv(OUT / "goruntuler.csv")
+    scaled = json.loads((OUT / "yolo_olcek_kutular.json").read_text(encoding="utf-8"))
     texts = {s: texts_by_image(k7_folder(), s, set(images.yolo_name)) for s in ("gercek", "yolo")}
+    texts["yolo-olcek"] = texts["yolo"]  # Yazılar düz YOLO kutularından okunmuştu; yeniden OCR gerekmesin diye aynısı.
     ocr_eval.DATA, records = wires_eval.DATA, {}
     CIR.mkdir(parents=True, exist_ok=True)
     for row in images.itertuples():
         image = ocr_eval.load_image(row)
-        prepared = wires.wire_input(image)
-        for source, dets in (("gercek", wires_eval.truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name])):
+        prepared = {name: wires.wire_input(image, name) for name in VARIANTS.values()}
+        for source, dets in (("gercek", wires_eval.truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name]),
+                             ("yolo-olcek", scaled[row.yolo_name])):
             for variant, (record, spice) in run_variants(image, dets, prepared, model, texts[source].get(row.yolo_name, [])).items():
                 records[f"{row.yolo_name}|{source}{variant}"] = record
                 if spice:
@@ -177,7 +188,7 @@ def summarize(table, folder):
     return summary
 
 
-STEPS = {"hazirla": wires_eval.prepare, "referans": wires_eval.build_references, "yolo": wires_eval.run_yolo,
+STEPS = {"hazirla": wires_eval.prepare, "referans": wires_eval.build_references, "yolo": detect_boxes,
          "netlist": build_all, "ngspice": run_ngspice}
 
 if __name__ == "__main__":

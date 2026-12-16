@@ -77,6 +77,17 @@ RULING_THIN_RATIO = 0.7
 # kenardaki piksellere de ortadaki değeri verir.
 RULING_WIDTH_WINDOW_PX = 5
 
+# --- Kalem rengine göre ayıklama (Aşama 7b) ---
+# Kağıt renginin tahmin edildiği pencere (uzun kenarın oranı). Neden: çizgilerden geniş, gölge geçişlerinden dar olmalı.
+PAPER_COLOR_RATIO = 0.03
+PAPER_COLOR_SCALE = 0.25  # Kağıt rengi bu ölçekte hesaplanır. Neden: yavaş değişiyor, tam boyutta bulanıklaştırmak gereksiz.
+# Kalemin kağıttan renk farkı (Lab a-b düzleminde) bundan azsa kalem renksiz sayılır ve ayıklama yapılmaz. Neden 12: doğrulamada
+# kırmızı ve mor kalemler 15-23; altında kalanlar siyah ya da soluk mavi.
+MIN_PEN_CHROMA = 12.0
+# Mürekkep, kalem renginin en az bu kadarını taşımalı. Neden 0,25: 0,4 ince kalemde teli koparıyordu (d9_C103).
+PEN_COLOR_KEEP = 0.25
+PEN_COLOR_BLUR_PX = 5     # Renk ölçümü bu pencerede yumuşatılır. Neden: JPEG rengi 2x2 bloklarda saklıyor, tek piksel gürültülü.
+
 
 def resize_to_work(image, max_side=WORK_MAX_SIDE):
     """Uzun kenarı max_side'ı aşan görüntüyü küçültür. Girdi/çıktı: görüntü. INTER_AREA ince çizgileri ortalayarak korur."""
@@ -108,6 +119,12 @@ def morph_kernel(image, px):
 def to_gray(image_bgr):
     """BGR görüntüyü griye çevirir. Neden: eşikleme ve morfoloji tek kanalda çalışır."""
     return cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+
+
+def darkest_channel(image_bgr):
+    """Her pikselde en koyu renk kanalı (tek kanal). Neden: kırmızı kalem gri tonlamada silik kalıp kopuyor, oysa mavi ve
+    yeşil kanalda koyu; siyah kalemde sonuç griyle neredeyse aynı."""
+    return image_bgr.min(axis=2)
 
 
 def order_corners(points):
@@ -327,3 +344,30 @@ def remove_rulings(ink):
         if width < thin:
             cv2.line(erase, segment[:2], segment[2:], 1, int(2 * np.ceil(width) + 3))
     return np.where(mask & ~((erase > 0) & (half <= thin)), 255, 0).astype(np.uint8)
+
+
+def paper_color_offset(image_bgr):
+    """Her pikselin, çevresindeki kağıda göre renk farkı (Lab a-b, HxWx2). Neden fark: gölge ve sarı ışık kağıdın rengini kaydırıyor."""
+    h, w = image_bgr.shape[:2]
+    lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2Lab).astype(np.float32)[:, :, 1:]
+    small = cv2.resize(lab, None, fx=PAPER_COLOR_SCALE, fy=PAPER_COLOR_SCALE, interpolation=cv2.INTER_AREA)
+    size = odd_size(small, PAPER_COLOR_RATIO)
+    return cv2.GaussianBlur(lab, (3, 3), 0) - cv2.resize(cv2.blur(small, (size, size)), (w, h))
+
+
+def keep_pen_color(ink, image_bgr):
+    """Kalem renkliyse kalemin renginde olmayan mürekkebi siler. Girdi/çıktı: maske (mürekkep 255); renksiz kalemde aynen döner.
+
+    Neden: renkli kalemle çizgili kâğıda çizilen şemada gri defter çizgileri kalınlıkla her zaman ayrılamıyor, renkle ayrılıyor.
+    Sınır: başka renkle yazılmış yazılar da silinir; bu maske yalnız tel bulmada kullanıldığı için sorun değil (OCR fotoğrafı okur).
+    """
+    mask = ink > 0
+    if not mask.any():
+        return ink
+    offset, half = paper_color_offset(image_bgr), local_half_width(mask)
+    pen = np.median(offset[mask & (half >= np.median(half[mask]))], axis=0)  # kalem rengi, kalın mürekkepten
+    chroma = float(np.hypot(*pen))
+    if chroma < MIN_PEN_CHROMA:
+        return ink
+    amount = cv2.GaussianBlur(offset @ (pen / chroma), (PEN_COLOR_BLUR_PX,) * 2, 0)
+    return np.where(mask & (amount >= PEN_COLOR_KEEP * chroma), 255, 0).astype(np.uint8)

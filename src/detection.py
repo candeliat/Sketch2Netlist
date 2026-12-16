@@ -13,6 +13,9 @@ from PIL import Image, ImageOps
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Kaggle'dan indirilecek en iyi ağırlıklar buraya konur.
 DEFAULT_MODEL_PATH = PROJECT_ROOT / "models" / "best.pt"
+# Yüklenen fotoğrafın en büyük uzun kenarı; aşan küçültülür. Neden 4096: 12 MP telefon fotoğrafı (4032) aynen kalır, 48 MP olan
+# (8064) bellek ve süreyi 4 katına çıkarırdı; model zaten 1280'de çalışıyor.
+MAX_PHOTO_SIDE = 4096
 # Eğitimdeki görüntü boyutu (kaggle_3_egitim_1280: imgsz=1280). Neden: tahminde de aynı ölçek kullanılmalı,
 # yoksa küçük elemanlar (junction ~10 px) kaybolur.
 PREDICT_IMG_SIZE = 1280
@@ -48,12 +51,16 @@ def load_model(model_path=DEFAULT_MODEL_PATH):
 def read_upload_image(data):
     """Telefondan gelen dosya baytlarını OpenCV (BGR) görüntüsüne çevirir.
 
-    Girdi: bytes. Çıktı: np.ndarray (H, W, 3) BGR.
+    Girdi: bytes (JPEG, PNG, HEIC...). Çıktı: np.ndarray (H, W, 3) BGR, uzun kenarı en çok MAX_PHOTO_SIDE.
     Neden PIL + exif_transpose: telefon fotoğrafları çoğu zaman yan kaydedilip EXIF ile döndürülür;
     veri hazırlamada (Aşama 2) gördüğümüz gibi bunu uygulamazsak şema yan durur.
     """
     from io import BytesIO
+
+    from pi_heif import register_heif_opener  # Neden içeride: yalnız yüklemede gerekli; Kaggle ölçümünde bu paket yok.
+    register_heif_opener()  # Neden: iPhone fotoğrafları varsayılan olarak HEIC; PIL bu eklenti olmadan açamıyor.
     image = ImageOps.exif_transpose(Image.open(BytesIO(data))).convert("RGB")
+    image.thumbnail((MAX_PHOTO_SIDE, MAX_PHOTO_SIDE), Image.LANCZOS)  # yalnız küçültür, oranı korur
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
 
