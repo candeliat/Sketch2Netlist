@@ -1,0 +1,20 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-12-ek-veri",
+  "title": "kaggle-12-ek-veri",
+  "code_file": "../../notebooks/kaggle_12_ek_veri.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "ashvanths/digitised-hcd"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280"
+  ],
+  "model_sources": []
+}

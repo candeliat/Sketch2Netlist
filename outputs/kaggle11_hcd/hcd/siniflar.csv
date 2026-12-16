@@ -1,0 +1,18 @@
+dosya,goruntu,sinif,etiket
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,BJT-NPN,650
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,BJT-PNP,483
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Capacitor,2127
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Diode,931
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,GND,2095
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,I-AC,414
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,I-DC,792
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Inductor,2206
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,MOSFET-N,327
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,MOSFET-P,314
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Op-Amp,785
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Resistor,3186
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,V-AC,628
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,V-DC,1011
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,V-DC (one port),674
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Wire Crossover,1473
+datasets/ashvanths/digitised-hcd/Digitize-HCD Dataset/Component Symbol and Text Label Data/component_annotations.json,1277,Zener Diode,504

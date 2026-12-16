@@ -1,0 +1,16 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-11-hcd-inceleme",
+  "title": "kaggle-11-hcd-inceleme",
+  "code_file": "../../notebooks/kaggle_11_hcd_inceleme.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": [
+    "ashvanths/digitised-hcd"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

@@ -1,0 +1,20 @@
+{
+  "id": "KAGGLE_KULLANICI_ADINIZ/kaggle-13-sentetik",
+  "title": "kaggle-13-sentetik",
+  "code_file": "../../notebooks/kaggle_13_sentetik.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "ashvanths/digitised-hcd"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-1-veri-hazirlama",
+    "KAGGLE_KULLANICI_ADINIZ/kaggle-3-egitim-1280"
+  ],
+  "model_sources": []
+}
