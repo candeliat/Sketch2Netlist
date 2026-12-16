@@ -15,6 +15,11 @@ import { loadServerUrl, saveServerUrl } from './src/settings';
 
 // Ekran kenar boşluğu (px).
 const PADDING = 16;
+// Orijinal ile temiz şema bu genişlikten (px) sonra yan yana durur; altında iki görsel de okunmayacak kadar küçülüyor.
+const WIDE_SCREEN = 800;
+const COMPARE_GAP = 16;
+// Karşılaştırma görsellerinin en büyük yüksekliği (px). Neden: ikisi birden kaydırmadan ekrana sığsın.
+const MAX_COMPARE_HEIGHT = 560;
 
 type Status = { kind: 'idle' | 'ok' | 'error'; text: string };
 type Tab = 'elemanlar' | 'degerler' | 'baglantilar' | 'netlist';
@@ -165,7 +170,7 @@ export default function App() {
             <Button title="Netlist çıkar" onPress={loadNetlist} disabled={busy} />
           </View>
         )}
-        {netlist && tab === 'netlist' && <NetlistView data={netlist} imageWidth={imageWidth} imageSize={result?.boyut ?? [1, 1]} />}
+        {netlist && tab === 'netlist' && <NetlistView data={netlist} imageWidth={imageWidth} imageSize={result?.boyut ?? [1, 1]} photoUri={photoUri} />}
       </ScrollView>
     </View>
   );
@@ -254,11 +259,41 @@ function downloadSpice(text: string) {
   URL.revokeObjectURL(link.href);
 }
 
+/** Orijinal fotoğraf ile temiz şema: geniş ekranda yan yana, telefonda alt alta. "?" okunamayan değerdir. */
+function CompareView({ schematic, schematicSize, photoUri, photoSize, width }: {
+  schematic: string; schematicSize: [number, number]; photoUri: string | null; photoSize: [number, number]; width: number;
+}) {
+  const wide = width >= WIDE_SCREEN;
+  const column = wide ? (width - COMPARE_GAP) / 2 : width;
+  const fit = ([w, h]: [number, number]) => ({ width: column, height: Math.min((column * h) / w, MAX_COMPARE_HEIGHT) });
+  return (
+    <View style={{ flexDirection: wide ? 'row' : 'column', gap: COMPARE_GAP }}>
+      {photoUri && (
+        <View>
+          <Text style={styles.subtitle}>Orijinal</Text>
+          <Image source={{ uri: photoUri }} style={fit(photoSize)} resizeMode="contain" />
+        </View>
+      )}
+      <View>
+        <Text style={styles.subtitle}>Temiz şema</Text>
+        <Image source={{ uri: `data:image/png;base64,${schematic}` }} style={fit(schematicSize)} resizeMode="contain" />
+      </View>
+    </View>
+  );
+}
+
 /** SPICE metni, uyarılar, ngspice sonucu ve malzeme listesi. "VARSAYILAN" değerler okunamamıştır, uydurulmamıştır. */
-function NetlistView({ data, imageWidth, imageSize }: { data: NetlistResponse; imageWidth: number; imageSize: [number, number] }) {
+function NetlistView({ data, imageWidth, imageSize, photoUri }: {
+  data: NetlistResponse; imageWidth: number; imageSize: [number, number]; photoUri: string | null;
+}) {
   const [w, h] = imageSize;
   return (
     <View>
+      {data.sema_png_base64 && data.sema_boyut && (
+        <CompareView schematic={data.sema_png_base64} schematicSize={data.sema_boyut} photoUri={photoUri} photoSize={imageSize}
+          width={imageWidth} />
+      )}
+      <Text style={styles.subtitle}>Çıkarılan bağlantılar</Text>
       <Image source={{ uri: `data:image/jpeg;base64,${data.gorsel_jpeg_base64}` }}
         style={{ width: imageWidth, height: (imageWidth * h) / w }} resizeMode="contain" />
       <Text style={[styles.status, data.ngspice.durum !== 'basarili' && styles.error]}>

@@ -69,6 +69,8 @@ export type NetlistResponse = {
   atlananlar: { no: number; sinif: string }[];
   uyarilar: string[];
   ngspice: { durum: string; gunluk: string };
+  sema_png_base64: string | null;
+  sema_boyut: [number, number] | null;
   sure_ms: number;
   gorsel_jpeg_base64: string;
 };

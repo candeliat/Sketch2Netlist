@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import detection, netlist, ocr, orientation, roles, wires  # noqa: E402
+from src import detection, netlist, ocr, orientation, roles, schematic, wires  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -152,6 +152,12 @@ def draw_numbers(image_bgr, elements):
     return image_bgr
 
 
+def encode_png(image_rgb):
+    """Temiz şemayı base64 PNG metnine çevirir. Neden PNG: çizgi çizimde JPEG kenarları bulandırıyor."""
+    _, buf = cv2.imencode(".png", cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR))
+    return base64.b64encode(buf.tobytes()).decode("ascii")
+
+
 def encode_result_image(image_bgr):
     """Kutulu görseli küçültüp base64 JPEG metnine çevirir (JSON içinde göndermek için)."""
     scale = RESULT_MAX_SIDE / max(image_bgr.shape[:2])
@@ -240,10 +246,14 @@ async def netlist_endpoint(file: UploadFile = File(...)):
     prepared = wires.wire_input(image)
     nets = wires.extract_nets(image, detections, prepared=prepared)
     role_map = roles.assign_roles(detections, nets, angles, prepared < 128)
-    result = netlist.build(detections, nets, role_map, ocr.read_texts(get_ocr(), image, detections))
+    texts = ocr.read_texts(get_ocr(), image, detections)
+    result = netlist.build(detections, nets, role_map, texts)
+    drawing = schematic.render(detections, nets, role_map, result["elemanlar"], (image.shape[1], image.shape[0]), texts)
     warnings = result["uyarilar"] + ([] if yon is not None else ["Yön modeli yok: kutuplu elemanların uçları varsayıldı."])
     canvas = draw_names(wires.draw_nets(image, detections, nets), detections, result["elemanlar"])
     return {"spice": result["spice"], "malzeme": netlist.bill_of_materials(result),
             "elemanlar": [{k: e.get(k) for k in ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")} for e in result["elemanlar"]],
             "atlananlar": result["atlananlar"], "uyarilar": warnings, "ngspice": check_spice(result["spice"]),
+            "sema_png_base64": encode_png(drawing) if drawing is not None else None,
+            "sema_boyut": [drawing.shape[1], drawing.shape[0]] if drawing is not None else None,
             "sure_ms": round((time.perf_counter() - start) * 1000), "gorsel_jpeg_base64": encode_result_image(canvas)}
