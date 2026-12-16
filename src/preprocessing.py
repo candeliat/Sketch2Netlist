@@ -86,6 +86,18 @@ PAPER_COLOR_SCALE = 0.25  # Kağıt rengi bu ölçekte hesaplanır. Neden: yava�
 MIN_PEN_CHROMA = 12.0
 # Mürekkep, kalem renginin en az bu kadarını taşımalı. Neden 0,25: 0,4 ince kalemde teli koparıyordu (d9_C103).
 PEN_COLOR_KEEP = 0.25
+# --- Çizgili kağıt temizliği, kalemi elemanlardan öğrenerek (Aşama 7b) ---
+# Şema dışında bırakılan pay (uzun kenarın oranı). Neden: masa ve örtü deseni mürekkep sanılıyor; teller elemanların çevresindedir.
+SCHEMATIC_MARGIN = 0.04
+MIN_PEN_PIXELS = 200      # Eleman kutularında bundan az mürekkep varsa kalem bütün maskeden öğrenilir.
+# Defter çizgisi, kalem koyuluğundan kağıda doğru bu oranda açıktır. Neden 0,35: doğrulamada 0,25 ile aynı sonucu verdi.
+RULING_LIGHTER_RATIO = 0.35
+RULING_DARK_WINDOW_PX = 5  # Pikselin koyuluğu bu penceredeki en koyu değerdir. Neden: kalem çizgisinin kenarı da açık renkli.
+# Kaleme benzemeyen en az bu kadar ayrı uzun çizgi varsa kağıt çizgili sayılır. Neden 4: doğrulamada düz kağıtta 0-1, çizgili ya da
+# katlanmış kağıtta 4-31 bulundu. Düz kağıtta temizlik yapılmaz; soluk bir teli silmek çizgi bırakmaktan zararlı.
+MIN_RULINGS = 4
+RULING_MIN_GAP_RATIO = 0.01  # Bundan yakın (uzun kenarın oranı) paralel parçalar aynı çizginin parçalarıdır.
+RULING_SAME_ANGLE = 0.35     # Aynı yönde sayılan en büyük açı farkı (radyan, ~20°).
 PEN_COLOR_BLUR_PX = 5     # Renk ölçümü bu pencerede yumuşatılır. Neden: JPEG rengi 2x2 bloklarda saklıyor, tek piksel gürültülü.
 
 
@@ -371,3 +383,87 @@ def keep_pen_color(ink, image_bgr):
         return ink
     amount = cv2.GaussianBlur(offset @ (pen / chroma), (PEN_COLOR_BLUR_PX,) * 2, 0)
     return np.where(mask & (amount >= PEN_COLOR_KEEP * chroma), 255, 0).astype(np.uint8)
+
+
+def boxes_mask(shape, boxes):
+    """Kutuların içi True olan maske. Girdi: (boy, en), [(x1, y1, x2, y2)]."""
+    mask = np.zeros(shape, bool)
+    for box in boxes:
+        x1, y1, x2, y2 = (max(0, int(v)) for v in box)
+        mask[y1:y2 + 1, x1:x2 + 1] = True
+    return mask
+
+
+def pen_profile(ink, image_bgr, shadow_free, element_boxes):
+    """Kalemi, tespit edilen elemanların içindeki mürekkepten öğrenir.
+
+    Neden elemanlar: bütün maskede defter çizgisi ve masa örtüsü de var; elemanın içindeki kalın mürekkep kesin kalemdir.
+    Çıktı: {"maske", "yari" (piksel başına yarı kalınlık), "kalem_yari", "koyu" (piksel koyuluğu), "koyu_esik", "renk" (kalem
+    rengini taşıma miktarı), "renk_esik" (renksiz kalemde None)}.
+    """
+    mask = ink > 0
+    inside = boxes_mask(ink.shape, element_boxes) & mask
+    inside = inside if inside.sum() >= MIN_PEN_PIXELS else mask
+    half, offset = local_half_width(mask), paper_color_offset(image_bgr)
+    pen_half = float(np.median(half[inside]))
+    thick = inside & (half >= pen_half)
+    pen = np.median(offset[thick], axis=0)
+    chroma = float(np.hypot(*pen))
+    amount = cv2.GaussianBlur(offset @ (pen / max(chroma, 1e-6)), (PEN_COLOR_BLUR_PX,) * 2, 0)
+    dark = cv2.erode(shadow_free, np.ones((RULING_DARK_WINDOW_PX,) * 2, np.uint8))
+    pen_dark = float(np.median(dark[thick]))
+    return {"maske": mask, "yari": half, "kalem_yari": pen_half, "koyu": dark,
+            "koyu_esik": pen_dark + RULING_LIGHTER_RATIO * (255 - pen_dark), "renk": amount,
+            "renk_esik": PEN_COLOR_KEEP * chroma if chroma >= MIN_PEN_CHROMA else None}
+
+
+def ruling_segments(pen, boxes):
+    """Kaleme benzemeyen (daha açık, başka renkte ya da belirgin ince) uzun düz çizgiler. boxes: bakılmayacak kutular (elemanlar, yazılar)."""
+    free, out = pen["maske"] & ~boxes_mask(pen["maske"].shape, boxes), []
+    for segment in long_segments(pen["maske"]):
+        line = np.zeros(free.shape, np.uint8)
+        cv2.line(line, segment[:2], segment[2:], 1, 1)
+        on_ink = (line > 0) & free
+        if not on_ink.any():
+            continue
+        lighter = np.median(pen["koyu"][on_ink]) > pen["koyu_esik"]
+        other_color = pen["renk_esik"] is not None and np.median(pen["renk"][on_ink]) < pen["renk_esik"]
+        if lighter or other_color or np.median(pen["yari"][on_ink]) < RULING_THIN_RATIO * pen["kalem_yari"]:
+            out.append(segment)
+    return out
+
+
+def distinct_lines(segments, shape):
+    """Aynı çizginin parçalarını bir sayarak ayrı çizgi sayısı. Yöntem: merkeze dik uzaklık ve açı (Hough'taki rho-theta)."""
+    lines, gap = [], RULING_MIN_GAP_RATIO * max(shape)
+    for x1, y1, x2, y2 in segments:
+        angle = np.arctan2(y2 - y1, x2 - x1) % np.pi
+        distance = (y1 - shape[0] / 2) * np.cos(angle) - (x1 - shape[1] / 2) * np.sin(angle)
+        turn = [abs(angle - a) for _, a in lines]
+        if all(abs(distance - d) > gap or min(t, np.pi - t) > RULING_SAME_ANGLE for (d, _), t in zip(lines, turn)):
+            lines.append((distance, angle))
+    return len(lines)
+
+
+def clean_paper(ink, image_bgr, shadow_free, element_boxes, all_boxes):
+    """Tel bulma için maskeyi temizler: şema dışını atar; kağıt çizgiliyse defter çizgilerini renk, koyuluk ve kalınlıkla siler.
+
+    Girdi: maske, fotoğraf, gölgesi giderilmiş gri, sembol kutuları (kalem bunlardan öğrenilir), bütün tespit kutuları.
+    """
+    h, w = ink.shape
+    corners, margin = np.array(all_boxes, float), SCHEMATIC_MARGIN * max(h, w)
+    area = [*(corners[:, :2].min(axis=0) - margin), *(corners[:, 2:].max(axis=0) + margin)]
+    ink = np.where(boxes_mask(ink.shape, [area]), ink, 0).astype(np.uint8)
+    if not ink.any():
+        return ink
+    pen = pen_profile(ink, image_bgr, shadow_free, element_boxes)
+    rulings = ruling_segments(pen, all_boxes)
+    if distinct_lines(rulings, ink.shape) < MIN_RULINGS:
+        return ink
+    near = np.zeros(ink.shape, np.uint8)
+    for segment in rulings:
+        cv2.line(near, segment[:2], segment[2:], 1, int(2 * np.ceil(pen["kalem_yari"]) + 3))
+    keep = pen["maske"] & ~((near > 0) & (pen["koyu"] > pen["koyu_esik"]))
+    if pen["renk_esik"] is not None:
+        keep &= pen["renk"] >= pen["renk_esik"]
+    return remove_rulings(np.where(keep, 255, 0).astype(np.uint8))

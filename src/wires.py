@@ -54,7 +54,16 @@ AXIS_MARGIN = 1.05       # Çokgenin eni/boyu bu kadar farklı yapılır; hazır
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.
 # "renkli_temiz" (Aşama 7b): en koyu kanal + kalem rengine göre ayıklama + defter çizgisi silme. 14 yerel doğrulama görüntüsünde
 # F1 gerçek kutu 0,774 → 0,828, YOLO 0,698 → 0,795.
-WIRE_INPUT = os.environ.get("WIRES_INPUT", "renkli_temiz")
+# "cizgi_temiz": kalem elemanlardan öğrenilir, çizgili kâğıtta defter çizgileri silinir (preprocessing.clean_paper).
+WIRE_INPUT = os.environ.get("WIRES_INPUT", "cizgi_temiz")
+# Kalemi öğrenirken kullanılmayan sınıflar. Neden: yazı başka renkte olabilir; noktalar küçük; entegrenin içi çoğunlukla boş.
+NOT_PEN = {"text", "junction", "terminal", "crossover", "integrated_circuit", "other_component"}
+# Mürekkebi izleyerek kopuk düğüm birleştirme (follow_ink). Neden: hazır kod telleri düz parçalara bölüp uçlarını birleştiriyor;
+# parçaların arasında mürekkep kesintisiz sürse de eğri yerlerde bağlantı kopabiliyor.
+FOLLOW_INK = True
+FOLLOW_SAMPLES = 9       # Her tel üzerinde bakılan nokta sayısı.
+FOLLOW_MIN_HITS = 3      # Telin bir mürekkep öbeğine ait sayılması için o öbeğe düşmesi gereken nokta sayısı.
+FOLLOW_RADIUS_PX = 3     # Noktanın çevresinde mürekkep aranan yarıçap (hazır kodun çizgileri mürekkepten 1-2 piksel kayabiliyor).
 # Düğüm renklerinin OpenCV ton aralığı. Neden 15-165: kırmızı (0 ve 179 çevresi) bağlanmayan uçlara ayrıldı.
 NET_HUE_MIN, NET_HUE_MAX = 15, 165
 NET_COLORS = 24      # Görselde düğüm renklerinin sayısı (tekrar eder; komşu düğümler çoğunlukla farklı renkte).
@@ -181,21 +190,26 @@ def to_components(detections, use_crossover=USE_CROSSOVER, dropped=None):
     return components, origin
 
 
-def wire_input(image_bgr, source=WIRE_INPUT):
+def wire_input(image_bgr, source=WIRE_INPUT, detections=None):
     """Tel çıkarıcıya verilecek gri görüntü. "ikili": Aşama 3 ikilisi (mürekkep 0, kâğıt 255), "ikili_temiz": defter çizgileri
-    silinmiş ikili, "renkli_temiz": aynısı, ama en koyu kanaldan ve kalem rengiyle ayıklanmış, "gri": düz gri görüntü.
+    silinmiş ikili, "cizgi_temiz": clean_paper (tespitler gerekir; verilmezse "renkli_temiz" gibi), "renkli_temiz": aynısı, ama en koyu kanaldan ve kalem rengiyle ayıklanmış, "gri": düz gri görüntü.
 
     Neden ikili de var: Aşama 3'te gölge düzeltmeli eşikleme bizim katkımız; çizgili defter kâğıdında hazır eşiklemeden
     iyi olup olmadığı doğrulamada ölçülür.
     """
-    colored = source == "renkli_temiz"
+    if source == "cizgi_temiz" and detections:
+        dark = preprocessing.darkest_channel(image_bgr)
+        ink = preprocessing.clean_paper(preprocessing.binarize(dark), image_bgr, preprocessing.correct_shadow(dark),
+                                        [d["kutu"] for d in detections if d["sinif"] not in NOT_PEN], [d["kutu"] for d in detections])
+        return np.where(ink > 0, 0, 255).astype(np.uint8)
+    colored = source in ("renkli_temiz", "cizgi_temiz")
     gray = preprocessing.darkest_channel(image_bgr) if colored else preprocessing.to_gray(image_bgr)
     if source == "gri":
         return gray
     ink = preprocessing.binarize(gray)
     if colored:
         ink = preprocessing.keep_pen_color(ink, image_bgr)
-    if source in ("ikili_temiz", "renkli_temiz"):  # defter çizgileri silinmiş ikili (çizgili kâğıt için)
+    if source != "ikili":  # defter çizgileri silinmiş ikili (çizgili kâğıt için)
         ink = preprocessing.remove_rulings(ink)
     return np.where(ink > 0, 0, 255).astype(np.uint8)
 
@@ -258,20 +272,20 @@ def fit_pin_axis(component, cls, wires):
 
 
 def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE_INPUT, prepared=None, bridge=BRIDGE_CROSSINGS,
-                 nested=DROP_NESTED, fit_pins=FIT_PIN_AXIS):
+                 nested=DROP_NESTED, fit_pins=FIT_PIN_AXIS, follow=FOLLOW_INK):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
     Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}, "atilan": [fazla kutuların sıraları]}.
     "eleman" tespit listesindeki sıradır. Bir ucu hiçbir tele değmeyen eleman da listede kalır (dugum = None).
     prepared: önceden hesaplanmış wire_input çıktısı (aynı görüntüde birçok ayar denenirken eşikleme tekrarlanmasın diye).
     bridge: kesişen telleri birleştir (bridge_crossings); nested: iç içe kutuları ayıkla; fit_pins: uç eksenini
-    tellerden belirle (fit_pin_axis). Ölçümde ayrı ayrı kapatılabilsin diye ayar.
+    tellerden belirle (fit_pin_axis); follow: aynı mürekkep üzerindeki düğümleri birleştir (follow_ink). Ölçümde ayrı ayrı kapatılabilsin diye ayar.
     """
     from wire_detection.benchmark.join_eval_134 import detect_wires
     from wire_detection.core.join_strategies import make_pins, make_pins_junction_aware, run_strategy
     dropped = duplicates(detections, nested)
     components, origin = to_components(detections, use_crossover, dropped)
-    gray = erase_texts(prepared if prepared is not None else wire_input(image_bgr, source), detections)
+    gray = erase_texts(prepared if prepared is not None else wire_input(image_bgr, source, detections), detections)
     wires = detect_wires(gray, to_components(detections, True, dropped)[0] if bridge else components)
     if bridge and not use_crossover:
         wires = bridge_crossings(wires, [d["kutu"] for d in detections if d["sinif"] == "crossover"])
@@ -287,8 +301,64 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
         if node is not None:
             nodes.setdefault(node, set()).add(element)
     wire_node = {w: node.node_id for node in netlist.nodes for w in node.wires}
-    return {"teller": wires, "tel_dugum": [wire_node.get(i) for i in range(len(wires))], "uclar": ends,
-            "dugumler": {k: sorted(v) for k, v in nodes.items()}, "atilan": sorted(dropped)}
+    result = {"teller": wires, "tel_dugum": [wire_node.get(i) for i in range(len(wires))], "uclar": ends,
+              "dugumler": {k: sorted(v) for k, v in nodes.items()}, "atilan": sorted(dropped)}
+    return follow_ink(gray < 128, detections, result) if follow and source != "gri" else result
+
+
+def ink_blobs(ink, detections, dropped):
+    """Eleman kutuları silinmiş mürekkebin bağlantılı bileşen etiketleri (0 = zemin). Birleşim noktası ve açık uç silinmez: telin parçası."""
+    mask = ink.astype(np.uint8)
+    for i, det in enumerate(detections):
+        if det["sinif"] in ("junction", "terminal") or i in dropped:
+            continue
+        x1, y1, x2, y2 = (max(0, int(round(v))) for v in det["kutu"])
+        mask[y1:y2 + 1, x1:x2 + 1] = 0
+    return cv2.connectedComponents(mask, connectivity=8)[1]
+
+
+def wire_blobs(labels, wire):
+    """Telin üzerinde durduğu mürekkep öbekleri: {öbek: nokta sayısı} (en az FOLLOW_MIN_HITS nokta)."""
+    (x1, y1), (x2, y2) = wire
+    hits = {}
+    for t in np.linspace(0.1, 0.9, FOLLOW_SAMPLES):  # uçlar hariç: orada komşu telin mürekkebi de var
+        x, y, r = int(x1 + (x2 - x1) * t), int(y1 + (y2 - y1) * t), FOLLOW_RADIUS_PX
+        window = labels[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
+        window = window[window > 0]
+        if window.size:
+            blob = int(np.bincount(window).argmax())
+            hits[blob] = hits.get(blob, 0) + 1
+    return {blob: n for blob, n in hits.items() if n >= FOLLOW_MIN_HITS}
+
+
+def follow_ink(ink, detections, result):
+    """Telleri aynı kesintisiz mürekkep üzerinde duran düğümleri birleştirir (katman 1, bağlantılı bileşen). Çıktı: güncel result.
+
+    İki uçlu bir elemanın iki ucunu aynı düğüme getirecek (kısa devre) birleştirme yapılmaz: o mürekkep büyük olasılıkla silinmemiş
+    bir defter çizgisi ya da işaretlenmemiş bir kesişimdir.
+    """
+    labels, votes = ink_blobs(ink, detections, set(result["atilan"])), {}
+    for wire, node in zip(result["teller"], result["tel_dugum"]):
+        if node is not None:
+            for blob, hits in wire_blobs(labels, wire).items():
+                votes.setdefault(blob, []).append((-hits * math.dist(*wire), node))
+    root = {node: node for node in [*result["dugumler"], *(n for n in result["tel_dugum"] if n is not None)]}
+    two_pin, ends = PINS_ON_SHORT_EDGES | PINS_ON_LONG_EDGES | PINS_VERTICAL, {}
+    for end in result["uclar"]:
+        if end["dugum"] is not None and detections[end["eleman"]]["sinif"] in two_pin:
+            ends.setdefault(end["eleman"], set()).add(end["dugum"])
+    for members in votes.values():
+        members = [node for _, node in sorted(members)]  # en uzun telin düğümü öbeğin temsilcisi
+        for node in members[1:]:
+            a, b = root[members[0]], root[node]
+            if a != b and not any({root[n] for n in pair} == {a, b} for pair in ends.values()):
+                root = {k: a if v == b else v for k, v in root.items()}
+    nodes = {}
+    for node, group in result["dugumler"].items():
+        nodes.setdefault(root[node], set()).update(group)
+    return {**result, "tel_dugum": [None if n is None else root[n] for n in result["tel_dugum"]],
+            "uclar": [{**e, "dugum": None if e["dugum"] is None else root[e["dugum"]]} for e in result["uclar"]],
+            "dugumler": {k: sorted(v) for k, v in nodes.items()}}
 
 
 def net_color(index):

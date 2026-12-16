@@ -1,0 +1,5 @@
+split,kaynak,goruntu,hata,baglanti_f1,tam_devre,ngspice_basarili,deger_ocr_orani,rol_olculen_orani,transistor_tip_parca_adi,eksik_baglantili_eleman,toprak_yok,ngspice_dagilim
+test,gercek,39,0,0.7627,0.41,0.359,0.461,0.237,8/38,34/288,27,"{""tekil_matris"": 21, ""basarili"": 14, ""diger"": 3, ""sozdizimi"": 1}"
+test,yolo,39,0,0.7086,0.282,0.333,0.465,0.258,9/40,31/286,25,"{""tekil_matris"": 24, ""basarili"": 13, ""diger"": 2}"
+val,gercek,55,0,0.7151,0.145,0.255,0.61,0.257,21/87,39/642,37,"{""tekil_matris"": 39, ""basarili"": 14, ""sozdizimi"": 1, ""diger"": 1}"
+val,yolo,55,0,0.6066,0.109,0.255,0.57,0.249,20/90,71/667,38,"{""tekil_matris"": 38, ""basarili"": 14, ""sozdizimi"": 2, ""diger"": 1}"

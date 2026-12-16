@@ -22,10 +22,10 @@ INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
 # Ölçülen ayarlar: tel çıkarıcının girdi görüntüsü (wires.wire_input). Önceki eklemelerin katkısı önceki koşularda ölçüldü
 # (outputs/kaggle10_son, kaggle10_uc); "" = uygulamadaki hâl.
-VARIANTS = {"-onceki": "ikili_temiz", "": "renkli_temiz"}
+VARIANTS = {"-onceki": "renkli_temiz", "": "cizgi_temiz"}
 NGSPICE_TIMEOUT = 30  # saniye; çalışma noktası küçük devrede anında biter, takılan çözüm hata sayılır.
 # Boşta düğüm deneyi: her düğümden 0'a 1 TΩ. Neden: kopuk tel yüzünden çözülemeyen devreleri diğer hatalardan ayırır;
-# direnç gerçek akımları değiştirmeyecek kadar büyük. Yalnız ölçümde kullanılır, kullanıcıya verilen netliste yazılmaz.
+# direnç gerçek akımları değiştirmeyecek kadar büyük. Netlist bu satırı artık boşta düğüm varken uyarıyla kendisi de ekliyor (netlist.RSHUNT_LINE); bu ölçümden sonraki koşularda "sonuc" sütunu eskisiyle karşılaştırılamaz.
 RSHUNT_LINE = ".options rshunt=1e12"
 
 
@@ -56,13 +56,15 @@ def run_one(image, dets, prepared, angles, nets, texts, use_supplies=True):
 
 
 def run_variants(image, dets, prepared, model, texts):
-    """Aynı görüntüde VARIANTS'taki her ayarla netlist. prepared: {girdi adı: görüntü}. Çıktı: {ek: (kayıt, spice)}."""
+    """Aynı görüntüde VARIANTS'taki her ayarla netlist. prepared: {girdi adı: görüntü}; eksik olan (tespite bağlı "cizgi_temiz")
+    burada hesaplanır. Mürekkep izleme yalnız uygulamadaki hâlde açık (önceki ölçümle karşılaştırma bozulmasın). Çıktı: {ek: (kayıt, spice)}."""
     out = {}
     try:
-        angles = orientation.predict_angles(model, image, dets) if model is not None else {}
         for name, source in VARIANTS.items():
-            nets = wires.extract_nets(image, dets, prepared=prepared[source])
-            out[name] = run_one(image, dets, prepared[source], angles, nets, texts)
+            ink = prepared[source] if source in prepared else wires.wire_input(image, source, dets)
+            nets = wires.extract_nets(image, dets, prepared=ink, follow=name == "")
+            angles = roles.element_angles(model, image, dets, nets, ink < 128)
+            out[name] = run_one(image, dets, ink, angles, nets, texts)
     except Exception as error:  # noqa: BLE001 — tek görüntünün hatası bütün ölçümü durdurmasın; kaydedilir
         return {name: ({"hata": repr(error)[:300]}, None) for name in VARIANTS}
     return out
@@ -95,7 +97,7 @@ def build_all():
     CIR.mkdir(parents=True, exist_ok=True)
     for row in images.itertuples():
         image = ocr_eval.load_image(row)
-        prepared = {name: wires.wire_input(image, name) for name in VARIANTS.values()}
+        prepared = {name: wires.wire_input(image, name) for name in VARIANTS.values() if name != "cizgi_temiz"}
         for source, dets in (("gercek", wires_eval.truth_detections(meta, mapping, row.yolo_name)), ("yolo", detected[row.yolo_name]),
                              ("yolo-olcek", scaled[row.yolo_name])):
             for variant, (record, spice) in run_variants(image, dets, prepared, model, texts[source].get(row.yolo_name, [])).items():

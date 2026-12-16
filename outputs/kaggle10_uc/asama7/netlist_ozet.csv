@@ -1,0 +1,9 @@
+split,kaynak,goruntu,hata,baglanti_f1,tam_devre,ngspice_basarili,ngspice_rshunt_basarili,deger_ocr_orani,rol_olculen_orani,transistor_tip_parca_adi,eksik_baglantili_eleman,toprak_yok,ngspice_dagilim
+test,gercek,39,0,0.8126,0.41,0.41,0.872,0.483,0.851,8/37,34/281,13,"{""tekil_matris"": 18, ""basarili"": 16, ""bos_devre"": 3, ""kisa_devre"": 2}"
+test,gercek-onceki,39,0,0.7791,0.41,0.41,0.846,0.477,0.852,8/37,33/281,13,"{""tekil_matris"": 18, ""basarili"": 16, ""bos_devre"": 3, ""kisa_devre"": 2}"
+test,yolo,39,0,0.7564,0.308,0.41,0.949,0.463,0.89,9/39,18/277,11,"{""tekil_matris"": 21, ""basarili"": 16, ""bos_devre"": 2}"
+test,yolo-onceki,39,0,0.7077,0.308,0.385,0.923,0.475,0.897,9/39,29/277,11,"{""tekil_matris"": 22, ""basarili"": 15, ""bos_devre"": 2}"
+val,gercek,55,0,0.7437,0.2,0.345,0.909,0.611,0.895,21/86,35/640,27,"{""tekil_matris"": 35, ""basarili"": 19, ""bos_devre"": 1}"
+val,gercek-onceki,55,0,0.7315,0.145,0.327,0.909,0.613,0.894,21/86,42/640,27,"{""tekil_matris"": 35, ""basarili"": 18, ""zaman_asimi"": 1, ""bos_devre"": 1}"
+val,yolo,55,0,0.6269,0.127,0.309,0.927,0.564,0.9,20/87,45/643,31,"{""tekil_matris"": 36, ""basarili"": 17, ""kisa_devre"": 1, ""bos_devre"": 1}"
+val,yolo-onceki,55,0,0.6181,0.109,0.327,0.927,0.573,0.903,20/87,54/643,31,"{""tekil_matris"": 35, ""basarili"": 18, ""kisa_devre"": 1, ""bos_devre"": 1}"
