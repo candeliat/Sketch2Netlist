@@ -8,6 +8,8 @@ import base64
 import os
 import sys
 import time
+import uuid
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,9 +17,10 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # Neden: src/ paketini bulabilmek için.
-from src import detection, netlist, ocr, orientation, roles, schematic, wires  # noqa: E402
+from src import corrections, detection, falstad, netlist, ocr, orientation, roles, schematic, supply, wires  # noqa: E402
 
 # Telefona geri gönderilen görselin uzun kenarı. Neden: telefon fotoğrafları ~4000 px; aynen göndermek
 # Wi-Fi'da yavaş, ekranda da bu kadar çözünürlük gerekmiyor.
@@ -46,6 +49,11 @@ ORIENTATION_PATH = Path(os.environ.get("ORIENTATION_PATH", Path(__file__).resolv
 WARM_UP_SIDE = 640
 # ngspice denetiminin zaman sınırı (saniye). Neden: çalışma noktası küçük devrede anında biter; takılırsa istek beklemesin.
 NGSPICE_TIMEOUT = 20
+# Elle düzeltme için bellekte tutulan son analiz sayısı. Neden 3: 12 MP fotoğrafın analizi ~50 MB; tek kullanıcılı demoya yeter.
+MAX_ANALYSES = 3
+MAX_CORRECTIONS = 500     # Bir istekteki en çok düzeltme; hatalı istemci sunucuyu kilitlemesin diye üst sınır.
+# Düzeltme ekranında gösterilmeyen sınıflar. Neden: birleşim ve kesişimler eleman değil; bağlantı eleman uçlarından düzeltilir.
+HIDDEN_IN_EDITOR = {"text", "junction", "crossover"}
 
 
 @asynccontextmanager
@@ -71,6 +79,7 @@ app = FastAPI(title="Devre Şeması Dijitalleştirme API", lifespan=warm_up)
 app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_REGEX, allow_methods=["GET", "POST"], allow_headers=["*"])
 MODEL_PATH = Path(os.environ.get("MODEL_PATH", detection.DEFAULT_MODEL_PATH))
 _state = {"model": None, "ocr": None, "yon": None}
+_analyses = OrderedDict()  # kimlik → analiz; en eskisi atılır
 
 
 def get_model():
@@ -242,19 +251,79 @@ async def netlist_endpoint(file: UploadFile = File(...)):
     image = await read_image(file)
     start = time.perf_counter()
     detections, _ = detection.detect(model, image)
-    yon = get_orientation()
-    angles = orientation.predict_angles(yon, image, detections) if yon is not None else {}
     prepared = wires.wire_input(image)
-    nets = wires.extract_nets(image, detections, prepared=prepared)
-    role_map = roles.assign_roles(detections, nets, angles, prepared < 128)
-    texts = ocr.read_texts(get_ocr(), image, detections)
-    result = netlist.build(detections, nets, role_map, texts)
-    drawing = schematic.render(detections, nets, role_map, result["elemanlar"], (image.shape[1], image.shape[0]), texts)
-    warnings = result["uyarilar"] + ([] if yon is not None else ["Yön modeli yok: kutuplu elemanların uçları varsayıldı."])
+    analysis = {"goruntu": image, "tespitler": detections, "maske": prepared, "yazilar": ocr.read_texts(get_ocr(), image, detections),
+                "teller": {}}
+    key = uuid.uuid4().hex
+    _analyses[key] = analysis
+    while len(_analyses) > MAX_ANALYSES:
+        _analyses.popitem(last=False)
+    return netlist_response(key, analysis, [], start)
+
+
+class Corrections(BaseModel):
+    """/duzelt isteği: analiz kimliği ve özgün sonuca sırayla uygulanacak bütün düzeltmeler (src/corrections.py biçiminde)."""
+    kimlik: str
+    duzeltmeler: list[dict] = Field(max_length=MAX_CORRECTIONS)
+
+
+@app.post("/duzelt")
+def correct_endpoint(body: Corrections):
+    """Elle düzeltmeleri uygulayıp netlisti ve şemayı yeniler. Fotoğraf yeniden gönderilmez, tespit ve OCR tekrarlanmaz."""
+    analysis = _analyses.get(body.kimlik)
+    if analysis is None:
+        raise HTTPException(404, "Bu fotoğrafın analizi sunucuda kalmamış; netlisti yeniden çıkarın.")
+    try:
+        return netlist_response(body.kimlik, analysis, body.duzeltmeler, time.perf_counter())
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+
+def traced(analysis, detections):
+    """Tel düğümleri ve yön açıları; yalnız tür düzeltmesi değişince yeniden hesaplanır (bağlantı düzeltmesi anında yanıt versin)."""
+    classes, cached = tuple(d["sinif"] for d in detections), analysis["teller"]
+    if cached.get("siniflar") != classes:
+        yon = get_orientation()
+        nets = wires.extract_nets(analysis["goruntu"], detections, prepared=analysis["maske"])
+        angles = roles.element_angles(yon, analysis["goruntu"], detections, nets, analysis["maske"] < 128)
+        analysis["teller"] = cached = {"siniflar": classes, "dugumler": nets, "acilar": angles}
+    return cached["dugumler"], cached["acilar"]
+
+
+def edit_info(key, image, detections, nets, elements, role_map):
+    """Düzeltme ekranının verisi: seçilebilir elemanlar (kutu, ad, değer), uçlar (konum, düğüm rengi) ve tür listesi."""
+    named = {e["no"]: e for e in elements}
+    shown = [i for i, d in enumerate(detections) if d["sinif"] not in HIDDEN_IN_EDITOR and i not in nets["atilan"]]
+    return {"kimlik": key, "boyut": [image.shape[1], image.shape[0]], "siniflar": corrections.CLASSES,
+            "elemanlar": [{"no": i, "sinif": detections[i]["sinif"], "kutu": [float(v) for v in detections[i]["kutu"]],
+                           "ad": named.get(i, {}).get("ad"), "deger": named.get(i, {}).get("deger"),
+                           "deger_kaynagi": named.get(i, {}).get("deger_kaynagi"),
+                           "cevrilebilir": bool(set(role_map.get(i, {})) & set(corrections.FLIPPED))} for i in shown],
+            "uclar": [{"eleman": e["eleman"], **dict(zip("xy", corrections.edge_point(e["x"], e["y"], detections[e["eleman"]]["kutu"]))),
+                       "dugum": e["dugum"],
+                       "renk": None if e["dugum"] is None else "#%02x%02x%02x" % tuple(wires.net_color(e["dugum"])[::-1])}
+                      for e in nets["uclar"] if e["eleman"] in set(shown)]}
+
+
+def netlist_response(key, analysis, edits, start):
+    """Analiz + düzeltmeler → /netlist ve /duzelt'in ortak yanıtı. Analizdeki özgün sonuç değişmez."""
+    image, texts = analysis["goruntu"], analysis["yazilar"]
+    detections = corrections.apply_classes(analysis["tespitler"], edits)
+    values = corrections.edited_values(detections, edits)
+    nets, angles = traced(analysis, detections)
+    nets = corrections.apply_links(nets, edits)
+    role_map = corrections.apply_flips(detections, roles.assign_roles(detections, nets, angles, analysis["maske"] < 128), edits)
+    result = netlist.build(detections, nets, role_map, texts, values=values)
+    objects, links = schematic.layout(detections, nets, role_map, (image.shape[1], image.shape[0]))
+    drawing = schematic.render(objects, links, result["elemanlar"], schematic.supply_labels(detections, nets, texts))
+    circuit = falstad.build(objects, links, result["elemanlar"], supply.terminal_supplies(detections, nets, texts)) if objects else None
+    warnings = result["uyarilar"] + ([] if get_orientation() is not None else ["Yön modeli yok: kutuplu elemanların uçları varsayıldı."])
     canvas = draw_names(wires.draw_nets(image, detections, nets), detections, result["elemanlar"])
     return {"spice": result["spice"], "malzeme": netlist.bill_of_materials(result),
             "elemanlar": [{k: e.get(k) for k in ("ad", "sinif", "deger", "deger_kaynagi", "uclar", "uyarilar")} for e in result["elemanlar"]],
             "atlananlar": result["atlananlar"], "uyarilar": warnings, "ngspice": check_spice(result["spice"]),
+            "duzenle": edit_info(key, image, detections, nets, result["elemanlar"], role_map),
+            "falstad": circuit, "falstad_adresi": falstad.link(circuit) if circuit else None,
             "orijinal_jpeg_base64": encode_result_image(image),  # Neden: tarayıcı HEIC gösteremiyor
             "sema_png_base64": encode_png(drawing) if drawing is not None else None,
             "sema_boyut": [drawing.shape[1], drawing.shape[0]] if drawing is not None else None,

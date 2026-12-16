@@ -74,7 +74,7 @@ def element_pins(index, det, nets, role_map):
         lead = -lead if first == "cikis" else lead  # op-amp'ta girişler birinci yandadır
         side = vec[nodes[low]] - vec[nodes[high]] if nodes.get(low) in vec and nodes.get(high) in vec else None
         matrix = pin_matrix(axis_direction(lead), side)
-        return matrix, [(nodes[r], matrix @ np.array(p)) for r, p in pins.items() if r in nodes]
+        return matrix, [(nodes[r], matrix @ np.array(p)) for r, p in pins.items() if r in nodes]  # sıra: build_objects "roller"
     order = list(nodes.values())
     if len(order) >= 2 and order[0] in vec and order[1] in vec:
         lead = vec[order[0]] - vec[order[1]]
@@ -89,10 +89,19 @@ def element_pins(index, det, nets, role_map):
     return matrix, [(node, matrix @ np.array(p)) for node, p in zip(order, pins)]
 
 
+def drawn_wires(nets):
+    """Çizimde gerçekten bulunan teller: [(tel, düğüm)]. Elle eklenen bağlantılar hariç.
+
+    Neden hariç: uçtan uca çapraz çizgi oluyorlardı; connect_parts aynı düğümün parçalarını zaten en yakın yerden bağlıyor.
+    """
+    pairs = list(zip(nets["teller"], nets["tel_dugum"]))
+    return pairs[:len(pairs) - nets.get("elle_tel", 0)]
+
+
 def tilt_matrix(nets):
     """Çizimin genel eğimini geri alan 2x2 dönme matrisi. Eğim: tellerin yataya/dikeye göre açısının boyla ağırlıklı ortancası."""
     angles, lengths = [], []
-    for (x1, y1), (x2, y2) in nets["teller"]:
+    for ((x1, y1), (x2, y2)), _ in drawn_wires(nets):
         angles.append((math.degrees(math.atan2(y2 - y1, x2 - x1)) + 45) % 90 - 45)
         lengths.append(math.hypot(x2 - x1, y2 - y1))
     if not angles:
@@ -117,6 +126,8 @@ def build_objects(detections, nets, role_map, unit, level):
             obj["uclar"] = [(n, np.zeros(2)) for n, group in nets["dugumler"].items() if i in group]
         else:
             obj["matris"], pins = element_pins(i, det, nets, role_map.get(i, {}))
+            if isinstance(symbols.SYMBOLS.get(det["sinif"], (0, 0))[1], dict):
+                obj["roller"] = [r for r in symbols.SYMBOLS[det["sinif"]][1] if r in role_map.get(i, {})]
             touch = roles.attachment_points(nets, i, det["kutu"])
             obj["uclar"] = [(n, p if p is not None else np.clip(np.array(touch[n]) / unit - center, -obj["yari"], obj["yari"])) for n, p in pins]
         objects[i] = obj
@@ -148,7 +159,7 @@ def attach_end(point, node, objects, corners):
 def build_links(nets, objects, unit, level):
     """Teller → [(nesne, uç, nesne, uç, eksen)]; eksen "yatay", "dikey" ya da None (çapraz). Köşeler objects'e eklenir."""
     links, corners = [], {}
-    for wire, node in zip(nets["teller"], nets["tel_dugum"]):
+    for wire, node in drawn_wires(nets):
         if node is None:
             continue
         p, q = (level @ np.array(end, float) / unit for end in wire)
@@ -313,26 +324,30 @@ def draw_points(canvas, objects, links, labels):
 
 def supply_labels(detections, nets, texts):
     """Açık uçların yanına yazılacak besleme yazıları: {açık uç sırası: "+12V"}."""
-    found = supply.supply_nodes(detections, nets, texts)
-    return {e["eleman"]: found[e["dugum"]]["yazi"] for e in nets["uclar"]
-            if detections[e["eleman"]]["sinif"] == "terminal" and e["dugum"] in found}
+    return {i: info["yazi"] for i, info in supply.terminal_supplies(detections, nets, texts).items()}
 
 
-def render(detections, nets, role_map, elements, image_size, texts=()):
-    """Temiz şemayı çizer. Çıktı: RGB dizi ya da çizilecek eleman yoksa None.
-
-    Girdi: tespitler, wires.extract_nets çıktısı, roles.assign_roles çıktısı, netlist.build'in "elemanlar"ı, (en, boy),
-    OCR yazıları (besleme yazıları için).
-    """
+def layout(detections, nets, role_map, image_size):
+    """Nesnelerin düzeltilmiş konumları ve aralarındaki teller: (nesneler, bağlantılar). Çizim ve falstad çıktısı aynı yerleşimi kullanır."""
     members = {m for group in nets["dugumler"].values() for m in group} - set(nets.get("atilan", ()))
     unit = unit_size(detections, members, image_size)
     level = tilt_matrix(nets)
     objects = build_objects(detections, nets, role_map, unit, level)
     if not objects:
-        return None
+        return {}, []
     links = build_links(nets, objects, unit, level)
     links += connect_parts(objects, links)
     straighten(objects, links)
+    return objects, links
+
+
+def render(objects, links, elements, labels):
+    """Temiz şemayı çizer. Çıktı: RGB dizi ya da çizilecek eleman yoksa None.
+
+    Girdi: layout çıktısı, netlist.build'in "elemanlar"ı, supply_labels çıktısı.
+    """
+    if not objects:
+        return None
     corners = np.array([obj["xy"] + s * np.maximum(obj["yari"], 0.5) for obj in objects.values() for s in (-1, 1)])
     canvas = Canvas(corners.min(axis=0) - MARGIN, corners.max(axis=0) + MARGIN)
     for a, i, b, j, kind in links:
@@ -344,5 +359,5 @@ def render(detections, nets, role_map, elements, image_size, texts=()):
             canvas.shapes(symbols.ground(), obj["xy"], np.eye(2))
         elif obj["sinif"] not in POINT_CLASSES | {"kose"}:
             draw_element(canvas, obj, by_index.get(key), obj["sinif"])
-    draw_points(canvas, objects, links, supply_labels(detections, nets, texts))
+    draw_points(canvas, objects, links, labels)
     return canvas.result()

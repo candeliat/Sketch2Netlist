@@ -132,11 +132,11 @@ PIN_ORDER = {"R": ("u1", "u2"), "L": ("u1", "u2"), "C": ("u1", "u2"), "C+": ("ar
 
 
 def value_text(prefix, cls, label, name, params):
-    """Elemanın SPICE değer alanı ve kaynağı ("ocr" / "varsayilan"). Okunamayan değer .param ile işaretlenir."""
+    """Elemanın SPICE değer alanı ve kaynağı ("ocr" / "elle" / "varsayilan"). Okunamayan değer .param ile işaretlenir."""
     value = (label or {}).get("deger")
     if value and ocr.value_fits_class(value, cls):
         number = value["value"]
-        return (f"SIN(0 {spice_number(number)} {spice_number(AC_FREQUENCY)})" if cls == "voltage.ac" else spice_number(number)), "ocr"
+        return (f"SIN(0 {spice_number(number)} {spice_number(AC_FREQUENCY)})" if cls == "voltage.ac" else spice_number(number)), label.get("kaynak", "ocr")
     if cls == "voltage.ac":
         return f"SIN(0 {spice_number(AC_AMPLITUDE)} {spice_number(AC_FREQUENCY)})", "varsayilan"
     params.append(f".param {name}_deger={spice_number(DEFAULT_VALUES[prefix])} ; VARSAYILAN: değer okunamadı")
@@ -178,6 +178,9 @@ def build_element(index, det, role_map, label, names, used, params, texts):
     tail = "OPAMP" if prefix == "X" else model_name(prefix, cls, pnp) or value
     if prefix == "M":
         nodes = nodes + [nodes[2]]  # gövde kaynağa bağlı
+    if prefix in DEFAULT_VALUES:  # sayısal değer: konumlu çıktı (falstad.py) için
+        read = (label or {}).get("deger") if record["deger_kaynagi"] != "varsayilan" else None
+        record["sayi"] = read["value"] if read else AC_AMPLITUDE if cls == "voltage.ac" else DEFAULT_VALUES[prefix]
     record["deger"], record["satir"] = value, " ".join([name, *nodes, tail])
     return record
 
@@ -217,10 +220,11 @@ def supply_lines(supplies, names, elements, used):
     return lines, warnings
 
 
-def build(detections, nets, roles, texts, use_supplies=True):
+def build(detections, nets, roles, texts, use_supplies=True, values=None):
     """Bütün netlist: {"elemanlar", "atlananlar", "uyarilar", "spice"}. Girdi: tespitler, extract_nets, roller, OCR yazıları.
 
     use_supplies: "GND" ve "+12V" yazıları toprak/kaynak olarak kullanılsın mı (ölçümde kapatılabilsin diye ayar).
+    values: elle girilen değerler {eleman sırası: ocr.parse_value çıktısı}; OCR'ın okuduğunun yerine geçer.
     """
     supplies = supply.supply_nodes(detections, nets, texts) if use_supplies else {}
     dropped, unwired = set(nets.get("atilan", ())), unwired_elements(detections, nets)
@@ -228,6 +232,8 @@ def build(detections, nets, roles, texts, use_supplies=True):
     linked = {**nets, "dugumler": {n: m for n, m in nets["dugumler"].items() if not set(m) <= unwired}}
     names, warnings = node_names(linked, detections, {i: r for i, r in roles.items() if i not in unwired}, supplies)
     labels, used, params, elements, skipped = text_labels(texts, detections), set(), [], [], []
+    for index, value in (values or {}).items():
+        labels[index] = {**labels.get(index, {}), "deger": value, "kaynak": "elle"}
     for index, det in enumerate(detections):
         if index in dropped:  # fazla kutu: başka bir kutuyla aynı eleman
             continue

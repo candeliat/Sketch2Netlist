@@ -33,6 +33,13 @@ def parse_supply(text):
     return {"tur": "kaynak", "gerilim": value} if 0 < abs(value) <= MAX_SUPPLY else None
 
 
+def terminal_supplies(detections, nets, texts):
+    """Besleme yazısı bağlanan açık uçlar: {açık uç sırası: besleme bilgisi}."""
+    found = supply_nodes(detections, nets, texts)
+    return {e["eleman"]: found[e["dugum"]] for e in nets["uclar"]
+            if detections[e["eleman"]]["sinif"] == "terminal" and e["dugum"] in found}
+
+
 def supply_nodes(detections, nets, texts):
     """Besleme yazılarını en yakın açık ucun düğümüne bağlar. Çıktı: {düğüm: {"tur", "gerilim"?, "yazi"}}.
 

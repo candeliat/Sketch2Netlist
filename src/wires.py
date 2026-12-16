@@ -228,6 +228,13 @@ def pin_axis(box, wires):
     return None if vertical == horizontal else "dikey" if vertical > horizontal else "yatay"
 
 
+def element_axes(detections, nets):
+    """İki uçlu elemanların tellerden bilinen ekseni: {tespit sırası: "yatay"/"dikey"}; belirsizler yazılmaz."""
+    two_pin = PINS_ON_SHORT_EDGES | PINS_ON_LONG_EDGES | PINS_VERTICAL
+    axes = {i: pin_axis(d["kutu"], nets["teller"]) for i, d in enumerate(detections) if d["sinif"] in two_pin}
+    return {i: axis for i, axis in axes.items() if axis}
+
+
 def fit_pin_axis(component, cls, wires):
     """Bileşenin çokgenini, hazır kod uçları tellerin geldiği eksene koyacak biçimde değiştirir (uçların yeri kutu kenarında kalır)."""
     number, polygon, box = component

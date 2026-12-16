@@ -62,7 +62,29 @@ export type NetlistElement = {
 
 export type BomRow = { ad: string; sinif: string; deger: string; deger_kaynagi: string };
 
+export type EditElement = {
+  no: number; sinif: string; kutu: number[]; ad: string | null; deger: string | null; deger_kaynagi: string | null;
+  cevrilebilir: boolean;
+};
+
+export type PinPoint = { eleman: number; x: number; y: number };
+
+export type EditPin = PinPoint & { dugum: number | null; renk: string | null };
+
+/** Düzeltme ekranının verisi; "kimlik" sunucudaki analizi gösterir (fotoğraf yeniden gönderilmesin diye). */
+export type EditInfo = { kimlik: string; boyut: [number, number]; siniflar: string[]; elemanlar: EditElement[]; uclar: EditPin[] };
+
+export type Correction =
+  | { tur: 'sinif'; eleman: number; sinif: string }
+  | { tur: 'deger'; eleman: number; deger: string }
+  | { tur: 'cevir'; eleman: number }
+  | { tur: 'bagla'; a: PinPoint; b: PinPoint }
+  | { tur: 'ayir'; a: PinPoint };
+
 export type NetlistResponse = {
+  duzenle: EditInfo;
+  falstad: string | null;
+  falstad_adresi: string | null;
   spice: string;
   malzeme: BomRow[];
   elemanlar: NetlistElement[];
@@ -118,6 +140,12 @@ export function readConnections(baseUrl: string, imageUri: string): Promise<Conn
 /** Fotoğrafı sunucuya gönderir; SPICE netlistini, malzeme listesini ve ngspice denetimini döndürür. */
 export function readNetlist(baseUrl: string, imageUri: string): Promise<NetlistResponse> {
   return upload(`${baseUrl}/netlist`, imageUri, NETLIST_TIMEOUT_MS);
+}
+
+/** Elle düzeltmelerin tamamını gönderir; yenilenmiş netlisti ve şemayı döndürür. */
+export function correctNetlist(baseUrl: string, kimlik: string, duzeltmeler: Correction[]): Promise<NetlistResponse> {
+  const body = JSON.stringify({ kimlik, duzeltmeler });
+  return request(`${baseUrl}/duzelt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, CONNECTIONS_TIMEOUT_MS);
 }
 
 /** Fotoğrafı form verisi olarak yükler. Alan adı "file" sunucudaki parametreyle aynı olmalı. */

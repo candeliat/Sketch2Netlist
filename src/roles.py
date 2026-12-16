@@ -10,7 +10,7 @@ import math
 import cv2
 import numpy as np
 
-from src import orientation
+from src import orientation, wires
 
 TWO_TERMINAL_ROLES = {"diode": ("anot", "katot"), "diode.light_emitting": ("anot", "katot"),
                       "capacitor.polarized": ("arti", "eksi"), "voltage.dc": ("arti", "eksi"),
@@ -26,6 +26,11 @@ ARROW_MIN_RATIO = 1.2
 SIGN_WINDOW = (0.08, 0.40)
 # Dikey çizgi sayılması için en az uzunluk (pencere yüksekliğinin oranı). Neden: "+"nın dikey kolu, "−"de yok.
 SIGN_MIN_VERTICAL = 0.25
+# Pil plakası: uçlara dik en uzun kesintisiz mürekkep, kutu boyunun en az bu oranı. Neden 0,25: tel ve leke bundan kısa kalır.
+PLATE_MIN_RATIO = 0.25
+# Uçtaki iki plakadan uzunu + ucudur; oran bundan küçükse karar verilmez, yön modeline bırakılır. Neden 1,15: elle çizimde eşit
+# çizilmek istenen çizgilerde görülen fark kadar. Yerel denemede (8 pil, kaydırılmış kutularla 48 ölçüm) hepsi doğru.
+PLATE_MIN_DIFFERENCE = 1.15
 
 
 def center(box):
@@ -43,14 +48,14 @@ def point_box_distance(point, box):
 def attachment_points(nets, element, box):
     """Elemanın bağlı olduğu her düğüm için temas noktası: {düğüm: (x, y)}.
 
-    Temas noktası, o düğümün tellerinin kutuya en yakın ucu; tel yoksa hazır kodun uç konumu.
+    Temas noktası, o düğümün tellerinin kutuya en yakın ucu; tel yoksa ya da uç elle düzeltildiyse hazır kodun uç konumu.
     """
     points = {}
     for end in nets["uclar"]:
         if end["eleman"] != element or end["dugum"] is None:
             continue
         node = end["dugum"]
-        ends = [p for wire, wnode in zip(nets["teller"], nets["tel_dugum"]) if wnode == node for p in wire]
+        ends = [] if end.get("elle") else [p for wire, wnode in zip(nets["teller"], nets["tel_dugum"]) if wnode == node for p in wire]
         best = min(ends, key=lambda p: point_box_distance(p, box), default=(end["x"], end["y"]))
         points.setdefault(node, (float(best[0]), float(best[1])))
     return points
@@ -78,6 +83,47 @@ def two_terminal_roles(cls, points, box, angle):
     if len(order) > 1:
         roles[second] = (order[-1], method)
     return roles
+
+
+def longest_run(column):
+    """Sütundaki en uzun kesintisiz mürekkep (piksel)."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], column.astype(np.int8), [0]))))
+    return int((edges[1::2] - edges[::2]).max()) if edges.size else 0
+
+
+def battery_angle(ink, box, axis):
+    """Pilin açısı: uçtaki iki plakadan uzunu + ucudur (standart sembol kuralı). Plakalar bulunamaz ya da boyları yakınsa None.
+
+    Neden: yön modeli kutu birkaç piksel kayınca kararsız kalabiliyor (C302'de 0,56 güvenle ters seçti); plaka boyu doğrudan ölçülür.
+    """
+    x1, y1, x2, y2 = (max(0, int(v)) for v in box)
+    window = ink[y1:y2, x1:x2] if axis == "yatay" else ink[y1:y2, x1:x2].T
+    if window.size == 0:
+        return None
+    lengths = [longest_run(window[:, k]) for k in range(window.shape[1])]
+    plates, previous = [], 0
+    for length in lengths:
+        tall = length > PLATE_MIN_RATIO * window.shape[0]
+        if tall and not previous:
+            plates.append(length)
+        elif tall:
+            plates[-1] = max(plates[-1], length)
+        previous = tall
+    if len(plates) < 2 or max(plates[0], plates[-1]) < PLATE_MIN_DIFFERENCE * min(plates[0], plates[-1]):
+        return None
+    first = plates[0] > plates[-1]  # + solda (yatay) ya da üstte (dikey)
+    return (0 if first else 180) if axis == "yatay" else (270 if first else 90)
+
+
+def element_angles(model, image_bgr, detections, nets, ink):
+    """Elemanların açıları: {sıra: (açı, güven)}. Yön modeli (eksen tellerden bilinirse o eksende) + pillerde plaka ölçümü."""
+    axes = wires.element_axes(detections, nets)
+    angles = orientation.predict_angles(model, image_bgr, detections, axes) if model is not None else {}
+    for i, axis in axes.items():
+        measured = battery_angle(ink, detections[i]["kutu"], axis) if detections[i]["sinif"] == "voltage.battery" else None
+        if measured is not None:
+            angles[i] = (measured, 1.0)
+    return angles
 
 
 def band_ink(ink, start, end, width):

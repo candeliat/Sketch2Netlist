@@ -2,13 +2,14 @@
 // Sekmeler: Elemanlar (Aşama 4, tespit), Değerler (Aşama 5, OCR), Bağlantılar (Aşama 6, teller) ve Netlist (Aşama 7, SPICE).
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
+  ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
   useWindowDimensions, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { PhotoInput } from './src/PhotoInput';
+import { EditView } from './src/EditView';
 import {
-  checkHealth, ConnectionsResponse, detectImage, DetectResponse, NetlistResponse, readConnections, readNetlist, readValues,
+  checkHealth, ConnectionsResponse, Correction, correctNetlist, detectImage, DetectResponse, NetlistResponse, readConnections, readNetlist, readValues,
   ValuesResponse,
 } from './src/api';
 import { loadServerUrl, saveServerUrl } from './src/settings';
@@ -36,6 +37,8 @@ export default function App() {
   const [values, setValues] = useState<ValuesResponse | null>(null);
   const [connections, setConnections] = useState<ConnectionsResponse | null>(null);
   const [netlist, setNetlist] = useState<NetlistResponse | null>(null);
+  const [corrections, setCorrections] = useState<Correction[]>([]);
+  const [editError, setEditError] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('elemanlar');
   const { width } = useWindowDimensions();
@@ -114,9 +117,28 @@ export default function App() {
     try {
       const n = await readNetlist(saveServerUrl(serverUrl), photoUri);
       setNetlist(n);
+      setCorrections([]);
+      setEditError('');
       setStatus({ kind: 'ok', text: `${n.elemanlar.length} elemanlı netlist hazır (${n.sure_ms} ms).` });
     } catch (e: any) {
       setStatus({ kind: 'error', text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Düzeltme reddedilirse (ör. anlaşılmayan değer) liste eski hâlinde kalır. Çıktı: kabul edildi mi.
+  async function correct(next: Correction[]) {
+    if (!netlist) return false;
+    setBusy(true);
+    setEditError('');
+    try {
+      setNetlist(await correctNetlist(saveServerUrl(serverUrl), netlist.duzenle.kimlik, next));
+      setCorrections(next);
+      return true;
+    } catch (e: any) {
+      setEditError(e.message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -170,7 +192,10 @@ export default function App() {
             <Button title="Netlist çıkar" onPress={loadNetlist} disabled={busy} />
           </View>
         )}
-        {netlist && tab === 'netlist' && <NetlistView data={netlist} imageWidth={imageWidth} imageSize={result?.boyut ?? [1, 1]} />}
+        {netlist && tab === 'netlist' && (
+          <NetlistView data={netlist} imageWidth={imageWidth} imageSize={result?.boyut ?? [1, 1]} corrections={corrections} busy={busy}
+            editError={editError} onCorrect={correct} />
+        )}
       </ScrollView>
     </View>
   );
@@ -281,25 +306,30 @@ function CompareView({ schematic, schematicSize, photo, photoSize, width }: {
 }
 
 /** SPICE metni, uyarılar, ngspice sonucu ve malzeme listesi. "VARSAYILAN" değerler okunamamıştır, uydurulmamıştır. */
-function NetlistView({ data, imageWidth, imageSize }: {
-  data: NetlistResponse; imageWidth: number; imageSize: [number, number];
+function NetlistView({ data, imageWidth, imageSize, corrections, busy, editError, onCorrect }: {
+  data: NetlistResponse; imageWidth: number; imageSize: [number, number]; corrections: Correction[]; busy: boolean; editError: string;
+  onCorrect: (next: Correction[]) => Promise<boolean>;
 }) {
-  const [w, h] = imageSize;
   return (
     <View>
       {data.sema_png_base64 && data.sema_boyut && (
         <CompareView schematic={data.sema_png_base64} schematicSize={data.sema_boyut} photo={data.orijinal_jpeg_base64} photoSize={imageSize}
           width={imageWidth} />
       )}
-      <Text style={styles.subtitle}>Çıkarılan bağlantılar</Text>
-      <Image source={{ uri: `data:image/jpeg;base64,${data.gorsel_jpeg_base64}` }}
-        style={{ width: imageWidth, height: (imageWidth * h) / w }} resizeMode="contain" />
+      <EditView info={data.duzenle} imageBase64={data.gorsel_jpeg_base64} width={imageWidth} corrections={corrections} busy={busy}
+        error={editError} onChange={onCorrect} />
       <Text style={[styles.status, data.ngspice.durum !== 'basarili' && styles.error]}>
         {SPICE_STATUS[data.ngspice.durum] ?? data.ngspice.durum}
       </Text>
       {data.uyarilar.map((u) => <Text key={u} style={styles.error}>Uyarı: {u}</Text>)}
       <Text style={styles.subtitle}>SPICE netlist</Text>
-      {Platform.OS === 'web' && <View style={styles.row}><Button title="İndir (.cir)" onPress={() => downloadSpice(data.spice)} small /></View>}
+      <View style={styles.row}>
+        {Platform.OS === 'web' && <Button title="İndir (.cir)" onPress={() => downloadSpice(data.spice)} small />}
+        {data.falstad_adresi && <Button title="Falstad'da aç (aynı yerleşim)" onPress={() => Linking.openURL(data.falstad_adresi!)} small />}
+      </View>
+      <Text style={styles.label}>
+        SPICE metninde konum yazmaz: onu açan program aynı devreyi kendi düzeniyle çizer. Fotoğraftaki yerleşim için Falstad düğmesini kullanın.
+      </Text>
       <Text selectable style={styles.code}>{data.spice}</Text>
       <Text style={styles.subtitle}>Malzeme listesi</Text>
       {data.malzeme.map((row) => (
