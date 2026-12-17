@@ -19,6 +19,12 @@ MAX_SUPPLY = 60
 # Yazı ile açık uç arası en büyük uzaklık (yazı kutusunun uzun kenarının katı). Neden 1,5: doğrulama görüntülerinde besleme
 # yazıları bu uzaklığın içinde; daha uzağı başka elemanın değeri olabiliyor.
 REACH = 1.5
+# Yukarı bakan besleme oku: telin arandığı şeridin kutudan uzaklığı ve bitişi (kutunun uzun kenarının oranı) ile yanlardan atılan pay (en oranı).
+# Neden 0,07-0,35: kutu çizgiye tam oturmuyor, dibi atlanır; daha uzağa bakılırsa komşu elemana değilir. Neden 0,25: yandan geçen teller sayılmasın.
+ARROW_STRIP = (0.07, 0.35)
+ARROW_SIDE_MARGIN = 0.25
+# Şeridin satırlarının en az bu kadarında mürekkep varsa tel var, en çok bu kadarında varsa yok sayılır. Eldeki 53 sembolde okların hepsi 1,0 / 0,0 çıktı.
+WIRE_PRESENT, WIRE_ABSENT = 0.8, 0.1
 
 
 def parse_supply(text):
@@ -33,6 +39,31 @@ def parse_supply(text):
         return None
     value = float((match[2] or match[3]).replace(",", ".")) * (-1 if match[1] == "-" else 1)
     return {"tur": "kaynak", "gerilim": value} if 0 < abs(value) <= MAX_SUPPLY else None
+
+
+def wire_share(ink, x1, x2, y1, y2):
+    """Verilen dikdörtgende mürekkep olan satırların oranı (0-1). Girdi: ink (True = mürekkep), köşeler; görüntü dışı kırpılır."""
+    strip = ink[max(0, round(y1)):max(0, round(y2)), max(0, round(x1)):max(0, round(x2))]
+    return float(strip.any(axis=1).mean()) if strip.size else 0.0
+
+
+def arrows_to_terminals(detections, ink):
+    """Teli alttan giren "toprak" kutularını açık uca (terminal) çevirir. Girdi: tespitler, ink (True = mürekkep). Çıktı: yeni tespit listesi.
+
+    Neden: model yukarı bakan besleme okunu (+15V) toprak sanıyor; bütün beslemeler 0 düğümünde birleşip kısa devre oluyordu.
+    Toprak sembolünün teli üstten, besleme okununki alttan girer. Açık uç olunca yanındaki "+15V" yazısı kaynak olarak eklenir (supply_nodes).
+    """
+    out = [dict(d) for d in detections]
+    for det in out:
+        if det["sinif"] != "gnd":
+            continue
+        x1, y1, x2, y2 = det["kutu"]
+        margin, (near, far) = ARROW_SIDE_MARGIN * (x2 - x1), [s * max(x2 - x1, y2 - y1) for s in ARROW_STRIP]
+        above = wire_share(ink, x1 + margin, x2 - margin, y1 - far, y1 - near)
+        below = wire_share(ink, x1 + margin, x2 - margin, y2 + near, y2 + far)
+        if above <= WIRE_ABSENT and below >= WIRE_PRESENT:
+            det["sinif"] = "terminal"
+    return out
 
 
 def batteries_from_text(detections, texts):

@@ -243,6 +243,8 @@ def build(detections, nets, roles, texts, use_supplies=True, values=None):
     for index, value in (values or {}).items():
         labels[index] = {**labels.get(index, {}), "deger": value, "kaynak": "elle"}
     for index, det in enumerate(detections):
+        if index in nets.get("saran", ()):  # trafo, röle: içindekiler tek tek sayılır, kendisi kullanıcıya bildirilir
+            skipped.append({"no": index, "sinif": det["sinif"], "neden": "başka elemanları sarıyor (trafo ya da röle olabilir)"})
         if index in dropped:  # fazla kutu: başka bir kutuyla aynı eleman
             continue
         if index in unwired and det["sinif"] not in ocr.NOT_COMPONENTS:

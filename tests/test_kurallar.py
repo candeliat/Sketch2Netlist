@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src import corrections, netlist, ocr, photo_check, supply, upright  # noqa: E402
+from src import corrections, netlist, ocr, photo_check, supply, upright, wires  # noqa: E402
 
 
 def part(cls, x, y, w=60, h=30):
@@ -55,6 +55,17 @@ class Batteries(unittest.TestCase):
         self.assertEqual(kind("+3.7V"), "voltage.battery")
         self.assertEqual(kind("25V"), "capacitor.unpolarized")
         self.assertEqual(kind("+5V", "C1"), "capacitor.unpolarized")
+
+
+class SupplyArrows(unittest.TestCase):
+    """Yukarı bakan besleme oku toprak sayılmaz (src/supply.py)."""
+
+    def test_arrow_direction(self):
+        """Teli alttan giren "gnd" açık uç olur; teli üstten giren ve telsiz olan toprak kalır."""
+        for top, bottom, expected in ((False, True, "terminal"), (True, False, "gnd"), (False, False, "gnd"), (True, True, "gnd")):
+            ink = np.zeros((200, 200), bool)
+            ink[40:100, 129:132], ink[130:190, 129:132] = top, bottom
+            self.assertEqual(supply.arrows_to_terminals([part("gnd", 100, 100)], ink)[0]["sinif"], expected)
 
 
 class Corrections(unittest.TestCase):
@@ -116,6 +127,29 @@ class Photo(unittest.TestCase):
         cv2.line(line, (100, 183), (300, 218), (0, 0, 0), 3)
         rows = np.where(upright.rotate(line, tilt).min(axis=(1, 2)) < 100)[0]
         self.assertLess(rows.max() - rows.min(), 8)
+
+
+class FalseMerges(unittest.TestCase):
+    """Ayrı düğümlerin yanlış birleşmesini önleyen kurallar (src/wires.py)."""
+
+    def test_junction_on_crossing(self):
+        """Kesişimle aynı yerdeki birleşim atılır; uzaktaki kalır."""
+        parts = [part("crossover", 100, 100, 20, 20), part("junction", 101, 100, 20, 20), part("junction", 300, 100, 20, 20)]
+        self.assertEqual(wires.junctions_on_crossings(parts), {1})
+
+    def test_container(self):
+        """Elemanları saran "diğer eleman" kutusu atılır; yalnız yazı saran ya da tek başına duran kalır."""
+        parts = [part("other_component", 0, 0, 200, 200), part("inductor", 20, 20), part("other_component", 400, 0, 200, 200),
+                 part("text", 420, 20)]
+        self.assertEqual(wires.containers(parts, set()), {0})
+
+    def test_islands(self):
+        """Elemana değmeyen ok tel sayılmaz; elemana değen çizgi sayılır."""
+        ink = np.zeros((300, 400), np.uint8)
+        cv2.line(ink, (100, 50), (300, 50), 1, 3)
+        cv2.line(ink, (100, 150), (300, 150), 1, 3)
+        found = [((100, 50), (300, 50)), ((100, 150), (300, 150))]
+        self.assertEqual(wires.drop_islands(found, ink, [part("resistor", 300, 35)]), found[:1])
 
 
 if __name__ == "__main__":

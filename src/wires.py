@@ -42,6 +42,16 @@ BRIDGE_MAX_BEND = 40     # Karşılıklı sayılan iki telin en büyük kırılm
 # iki transistörü birden saran kutunun her biriyle IoU'su 0,5'in altında (d7_C77'de fazladan Q4).
 DROP_NESTED = True
 NESTED_RATIO = 0.8
+# Aynı yerde hem kesişim hem birleşim noktası kutusu varsa birleşim atılır. Neden: YOLO'nun NMS'i sınıf başına; birleşim kalınca köprüyle
+# geçen iki tel birleşiyordu (C276'da 43 eleman tek düğümde).
+PREFER_CROSSOVER = True
+# Başka elemanları saran kutuya uç verilmez (trafo, röle, optokuplör). Neden: kutunun uçları içteki elemanların uçlarına yapışıp onları
+# kısa devre ediyordu (C126, C108).
+DROP_CONTAINERS = True
+CONTAINERS = {"other_component"}
+# Hiçbir elemana değmeyen mürekkep tel sayılmaz. Neden: gerilim okları iki ucun arasında, onlara değmeden durur (C126'da Ue, Ua).
+DROP_ISLANDS = True
+ISLAND_PAD_PX = 3        # Mürekkebin kutuya değdi sayılması için pay; tespit kutusu çizimden 1-2 piksel dar kalabiliyor.
 # İki uçlu elemanda uç eksenini tellerin geldiği yandan belirle (bizim kuralımız). Neden: hazır kod dirençte kutunun en-boy
 # oranına bakıyor (kareye yakın kutuda iki tel aynı uca bağlanıp kısa devre oluyordu), kaynak ve pilde hep dikey varsayıyor.
 FIT_PIN_AXIS = True
@@ -132,10 +142,40 @@ def nested_duplicates(detections, dropped):
     return out
 
 
+def junctions_on_crossings(detections):
+    """Kesişim kutusuyla çakışan birleşim noktalarının sıraları (küme). Yalnız modelin kutularına uygulanır ("guven" alanı olan)."""
+    crossings = [d["kutu"] for d in detections if d["sinif"] == "crossover"]
+    return {i for i, d in enumerate(detections) if d["sinif"] == "junction" and "guven" in d
+            and any(box_iou(d["kutu"], box) > OVERLAP_IOU for box in crossings)}
+
+
+def containers(detections, dropped):
+    """İçinde başka bir eleman olan "diğer eleman" kutularının sıraları (küme). Noktalar ve yazılar eleman sayılmaz."""
+    parts = [i for i, d in enumerate(detections) if i not in dropped and d["sinif"] not in NOT_PEN]
+    return {i for i, d in enumerate(detections) if d["sinif"] in CONTAINERS and i not in dropped
+            and any(inside_ratio(detections[j]["kutu"], d["kutu"]) >= NESTED_RATIO for j in parts)}
+
+
 def duplicates(detections, nested=DROP_NESTED):
-    """Tel ve netlist aşamasında yok sayılan fazla kutular: çakışanlar ve (nested açıksa) iç içe olanlar. Çıktı: sıra kümesi."""
+    """Tel ve netlist aşamasında yok sayılan kutular: çakışanlar, iç içe olanlar (nested), köprüdeki birleşimler, saran kutular. Çıktı: sıra kümesi."""
     dropped = overlapping_duplicates(detections)
-    return dropped | nested_duplicates(detections, dropped) if nested else dropped
+    if nested:
+        dropped |= nested_duplicates(detections, dropped)
+    if PREFER_CROSSOVER:
+        dropped |= junctions_on_crossings(detections)
+    return dropped | containers(detections, dropped) if DROP_CONTAINERS else dropped
+
+
+def drop_islands(wires, ink, detections):
+    """Mürekkebi hiçbir elemana ya da noktaya değmeyen telleri atar (gerilim oku, kâğıt çizgisi). Çıktı: kalan teller."""
+    labels = cv2.connectedComponents(ink.astype(np.uint8), connectivity=8)[1]
+    touched, pad = {0}, ISLAND_PAD_PX
+    for det in detections:
+        if det["sinif"] not in NON_CONDUCTIVE:
+            x1, y1, x2, y2 = (int(round(v)) for v in det["kutu"])
+            touched.update(np.unique(labels[max(0, y1 - pad):y2 + pad + 1, max(0, x1 - pad):x2 + pad + 1]).tolist())
+    blobs = [wire_blobs(labels, wire) for wire in wires]  # mürekkebi bulunamayan tel (boş sözlük) korunur
+    return [wire for wire, found in zip(wires, blobs) if not found or set(found) & touched]
 
 
 def bridge_pairs(wires, box):
@@ -275,7 +315,7 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
                  nested=DROP_NESTED, fit_pins=FIT_PIN_AXIS, follow=FOLLOW_INK):
     """Görüntü ve tespitlerden düğümleri çıkarır.
 
-    Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}, "atilan": [fazla kutuların sıraları]}.
+    Çıktı: {"teller": [((x1, y1), (x2, y2))], "tel_dugum": [düğüm ya da None], "uclar": [{"eleman", "uc", "x", "y", "dugum"}], "dugumler": {no: [eleman]}, "atilan": [fazla kutuların sıraları], "saran": [bunlardan başka elemanları saranlar]}.
     "eleman" tespit listesindeki sıradır. Bir ucu hiçbir tele değmeyen eleman da listede kalır (dugum = None).
     prepared: önceden hesaplanmış wire_input çıktısı (aynı görüntüde birçok ayar denenirken eşikleme tekrarlanmasın diye).
     bridge: kesişen telleri birleştir (bridge_crossings); nested: iç içe kutuları ayıkla; fit_pins: uç eksenini
@@ -287,6 +327,8 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
     components, origin = to_components(detections, use_crossover, dropped)
     gray = erase_texts(prepared if prepared is not None else wire_input(image_bgr, source, detections), detections)
     wires = detect_wires(gray, to_components(detections, True, dropped)[0] if bridge else components)
+    if DROP_ISLANDS and source != "gri":
+        wires = drop_islands(wires, gray < 128, detections)
     if bridge and not use_crossover:
         wires = bridge_crossings(wires, [d["kutu"] for d in detections if d["sinif"] == "crossover"])
     if fit_pins:
@@ -302,7 +344,8 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
             nodes.setdefault(node, set()).add(element)
     wire_node = {w: node.node_id for node in netlist.nodes for w in node.wires}
     result = {"teller": wires, "tel_dugum": [wire_node.get(i) for i in range(len(wires))], "uclar": ends,
-              "dugumler": {k: sorted(v) for k, v in nodes.items()}, "atilan": sorted(dropped)}
+              "dugumler": {k: sorted(v) for k, v in nodes.items()}, "atilan": sorted(dropped),
+              "saran": sorted(dropped & containers(detections, set()))}
     return follow_ink(gray < 128, detections, result) if follow and source != "gri" else result
 
 

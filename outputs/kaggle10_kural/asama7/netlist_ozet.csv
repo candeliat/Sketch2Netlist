@@ -1,0 +1,13 @@
+split,kaynak,goruntu,hata,baglanti_f1,tam_devre,ngspice_basarili,ngspice_rshunt_basarili,deger_ocr_orani,rol_olculen_orani,transistor_tip_parca_adi,eksik_baglantili_eleman,toprak_yok,ngspice_dagilim
+test,gercek,39,0,0.8364,0.462,0.923,0.923,0.529,0.853,8/37,21/284,13,"{""basarili"": 36, ""bos_devre"": 3}"
+test,gercek-onceki,39,0,0.8269,0.462,0.923,0.923,0.514,0.861,8/37,27/284,13,"{""basarili"": 36, ""bos_devre"": 3}"
+test,yolo,39,0,0.7941,0.308,0.949,0.949,0.516,0.864,9/39,15/278,11,"{""basarili"": 37, ""bos_devre"": 2}"
+test,yolo-olcek,39,0,0.7932,0.308,0.949,0.949,0.513,0.872,9/39,15/278,11,"{""basarili"": 37, ""bos_devre"": 2}"
+test,yolo-olcek-onceki,39,0,0.7744,0.308,0.949,0.949,0.511,0.877,9/39,22/278,11,"{""basarili"": 37, ""bos_devre"": 2}"
+test,yolo-onceki,39,0,0.7753,0.308,0.949,0.949,0.513,0.869,9/39,22/278,11,"{""basarili"": 37, ""bos_devre"": 2}"
+val,gercek,55,0,0.8276,0.255,0.909,0.909,0.637,0.892,21/86,26/639,28,"{""basarili"": 50, ""bos_devre"": 2, ""zaman_adimi"": 1, ""kisa_devre"": 1, ""tekil_matris"": 1}"
+val,gercek-onceki,55,0,0.816,0.218,0.873,0.873,0.636,0.892,21/86,32/640,28,"{""basarili"": 48, ""tekil_matris"": 4, ""zaman_adimi"": 1, ""kisa_devre"": 1, ""bos_devre"": 1}"
+val,yolo,55,0,0.7254,0.182,0.945,0.945,0.601,0.891,19/87,34/645,32,"{""basarili"": 52, ""tekil_matris"": 2, ""bos_devre"": 1}"
+val,yolo-olcek,55,0,0.7261,0.164,0.945,0.945,0.601,0.895,19/87,33/644,32,"{""basarili"": 52, ""tekil_matris"": 2, ""bos_devre"": 1}"
+val,yolo-olcek-onceki,55,0,0.687,0.109,0.927,0.927,0.602,0.898,19/87,42/643,32,"{""basarili"": 51, ""tekil_matris"": 3, ""bos_devre"": 1}"
+val,yolo-onceki,55,0,0.6884,0.145,0.927,0.927,0.602,0.894,19/87,43/644,32,"{""basarili"": 51, ""tekil_matris"": 3, ""bos_devre"": 1}"

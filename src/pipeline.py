@@ -50,7 +50,8 @@ def analyze(detector, reader, image_bgr):
     result = straighten(detector, reader, image_bgr)
     texts = ocr.read_texts(reader, result["goruntu"], result["tespitler"])
     notes = photo_check.photo_warnings(image_bgr, result["tespitler"]) + result["notlar"]  # Netlik özgün fotoğrafta ölçülür.
-    return {**result, "tespitler": supply.batteries_from_text(result["tespitler"], texts), "yazilar": texts, "notlar": notes, "teller": {}}
+    detections = supply.arrows_to_terminals(result["tespitler"], result["maske"] < 128)
+    return {**result, "tespitler": supply.batteries_from_text(detections, texts), "yazilar": texts, "notlar": notes, "teller": {}}
 
 
 def trace(analysis, detections, orientation_model):
