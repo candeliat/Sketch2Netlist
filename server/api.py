@@ -162,14 +162,14 @@ def health():
 
 @app.post("/tespit")
 async def detect_endpoint(file: UploadFile = File(...)):
-    """Fotoğrafı alır, elemanları tespit eder; tespitleri, sınıf sayılarını ve kutulu görseli döndürür."""
+    """Fotoğrafı alır, elemanları tespit eder; tespitleri, sınıf sayılarını ve düzeltilmiş fotoğrafı döndürür."""
     model = get_model()
     image = await read_image(file)
     start = time.perf_counter()
-    image, detections, plotted, _ = pipeline.detect_upright(model, get_ocr(), image)
+    image, detections, _, _ = pipeline.detect_upright(model, get_ocr(), image)
     return {"tespitler": detections, "sinif_sayilari": detection.count_by_class(detections),
             "toplam": len(detections), "sure_ms": round((time.perf_counter() - start) * 1000),
-            "boyut": [image.shape[1], image.shape[0]], "gorsel_jpeg_base64": encode_result_image(plotted)}
+            "boyut": [image.shape[1], image.shape[0]], "gorsel_jpeg_base64": encode_result_image(image)}  # kutuları uygulama çizer
 
 
 @app.post("/degerler")

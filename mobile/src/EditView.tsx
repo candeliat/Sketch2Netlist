@@ -3,6 +3,9 @@
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Correction, EditElement, EditInfo, EditPin } from './api';
+import { className } from './names';
+import { colors } from './theme';
+import { Button, Heading } from './ui';
 
 // Uç noktasının görünen çapı ve dokunma alanı (px). Neden ayrı: nokta çizimi örtmesin ama parmakla tutulabilsin.
 const DOT = 12;
@@ -17,18 +20,11 @@ const GAP = 16;
 // Değeri olan sınıflar; diyot ve transistörde değer netliste girmez.
 const VALUE_CLASSES = ['resistor', 'capacitor.unpolarized', 'capacitor.polarized', 'inductor', 'voltage.dc', 'voltage.battery', 'voltage.ac',
   'current.dc', 'current.ac'];
-const CLASS_NAMES: Record<string, string> = {
-  resistor: 'Direnç', 'capacitor.unpolarized': 'Kondansatör', 'capacitor.polarized': 'Kutuplu kondansatör', inductor: 'Bobin',
-  diode: 'Diyot', 'diode.light_emitting': 'LED', 'transistor.bjt': 'Transistör (BJT)', 'transistor.fet': 'Transistör (FET)',
-  'voltage.dc': 'DC kaynak', 'voltage.battery': 'Pil', 'voltage.ac': 'AC kaynak', 'current.dc': 'DC akım kaynağı', 'current.ac': 'AC akım kaynağı', operational_amplifier: 'Op-amp', gnd: 'Toprak',
-  terminal: 'Açık uç', switch: 'Anahtar', lamp: 'Lamba', integrated_circuit: 'Entegre', logic_gate: 'Mantık kapısı',
-};
 const FLIP_NAMES: Record<string, string> = {
   diode: 'Yönünü çevir', 'diode.light_emitting': 'Yönünü çevir', 'transistor.bjt': 'Kollektör ↔ emetör', 'transistor.fet': 'Savak ↔ kaynak',
   operational_amplifier: 'Girişleri çevir (+ ↔ −)',
 };
-const className = (name: string) => CLASS_NAMES[name] ?? name;
-const label = (e?: EditElement) => (e ? [e.ad, className(e.sinif)].filter(Boolean).join(' · ') : '?');
+const label = (e?: EditElement) => (!e ? '?' : e.ad ? `${e.ad} (${className(e.sinif)})` : className(e.sinif));
 
 type Props = {
   info: EditInfo; imageBase64: string; width: number; corrections: Correction[]; busy: boolean; error: string;
@@ -74,12 +70,15 @@ export function EditView({ info, imageBase64, width, corrections, busy, error, o
 
   const point = ({ eleman, x, y }: EditPin) => ({ eleman, x, y });
   const connected = pins.length === 2 && pins[0].dugum !== null && pins[0].dugum === pins[1].dugum;
+  const help = (
+    <Text style={styles.hint}>
+      Türü, değeri ya da kutbu yanlışsa elemanın kutusuna dokunun. Bağlantı için uç noktalarına dokunun: aynı renkteki uçlar bağlıdır, kırmızı uç boştadır.
+    </Text>
+  );
   return (
     <View>
-      <Text style={styles.title}>Düzelt</Text>
-      <Text style={styles.hint}>
-        Türü, değeri ya da kutbu yanlışsa elemanın kutusuna dokunun. Bağlantı için uç noktalarına dokunun: aynı renkteki uçlar bağlıdır, kırmızı uç boştadır.
-      </Text>
+      <Heading>Yanlışları düzelt</Heading>
+      {!beside && help}
       <View style={beside && styles.beside}>
       <View style={{ width: imageWidth, height: info.boyut[1] * scale }}>
         <Image source={{ uri: `data:image/jpeg;base64,${imageBase64}` }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
@@ -101,6 +100,7 @@ export function EditView({ info, imageBase64, width, corrections, busy, error, o
       </View>
 
       <View style={beside && { width: panelWidth }}>
+      {beside && !selected && pins.length === 0 && help}
       {selected && (
         <ElementPanel key={`${selected.no}-${selected.sinif}`} element={selected} classes={info.siniflar} busy={busy}
           onFlip={() => apply([...corrections, { tur: 'cevir', eleman: selected.no }])}
@@ -108,7 +108,7 @@ export function EditView({ info, imageBase64, width, corrections, busy, error, o
       )}
       {pins.length > 0 && (
         <View style={styles.panel}>
-          <Text style={styles.panelTitle}>Seçilen: {pins.map((p) => label(find(p.eleman))).join('  —  ')}</Text>
+          <Text style={styles.panelTitle}>Seçilen: {pins.map((p) => label(find(p.eleman))).join(' ve ')}</Text>
           {pins.length === 1 && <Text style={styles.hint}>Bağlamak için ikinci uca dokunun ya da bu ucu ayırın.</Text>}
           {connected && <Text style={styles.hint}>Bu iki uç zaten bağlı.</Text>}
           <View style={styles.row}>
@@ -153,7 +153,7 @@ function ElementPanel({ element, classes, busy, onClass, onValue, onFlip }: {
       <Text style={styles.panelTitle}>{label(element)}</Text>
       {VALUE_CLASSES.includes(element.sinif) && (
         <View style={styles.row}>
-          <TextInput style={styles.input} value={text} onChangeText={setText} placeholder="Değer (4.7k, 100nF, 12V, 2mA)" placeholderTextColor="#888" autoCapitalize="none"
+          <TextInput style={styles.input} value={text} onChangeText={setText} placeholder="Değer (4.7k, 100nF, 12V, 2mA)" placeholderTextColor={colors.muted} autoCapitalize="none"
             autoCorrect={false} onSubmitEditing={() => text.trim() && onValue(text.trim())} />
           <Action title="Değeri kaydet" disabled={busy || !text.trim()} onPress={() => onValue(text.trim())} />
         </View>
@@ -172,34 +172,23 @@ function ElementPanel({ element, classes, busy, onClass, onValue, onFlip }: {
   );
 }
 
-function Action({ title, onPress, disabled, active }: { title: string; onPress: () => void; disabled?: boolean; active?: boolean }) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
-      style={[styles.action, active && styles.actionActive, disabled && !active && styles.disabled]}>
-      <Text style={[styles.actionText, active && styles.actionTextActive]}>{title}</Text>
-    </Pressable>
-  );
+/** Düzeltme panelinin düğmesi. */
+function Action(props: { title: string; onPress: () => void; disabled?: boolean; active?: boolean }) {
+  return <Button {...props} kind="plain" />;
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 17, fontWeight: '600', marginTop: 12, marginBottom: 4 },
-  hint: { color: '#555', marginBottom: 4 },
+  hint: { color: colors.muted, fontSize: 14, lineHeight: 20, marginBottom: 4, maxWidth: 620 },
   beside: { flexDirection: 'row', gap: GAP },
-  box: { position: 'absolute', borderWidth: 1, borderColor: '#1f6feb88' },
-  boxSelected: { borderWidth: 3, borderColor: '#1f6feb', backgroundColor: '#1f6feb22' },
+  box: { position: 'absolute', borderWidth: 1, borderColor: '#1c3f9488' },
+  boxSelected: { borderWidth: 3, borderColor: colors.pen, backgroundColor: '#1c3f9422' },
   touch: { position: 'absolute', width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1, borderColor: '#fff' },
   dotSelected: { width: DOT * 1.7, height: DOT * 1.7, borderRadius: DOT, borderWidth: 3, borderColor: '#000' },
-  panel: { marginTop: 8, padding: 12, gap: 8, borderRadius: 8, backgroundColor: '#f3f8ff' },
-  panelTitle: { fontWeight: '600' },
+  panel: { marginTop: 8, padding: 12, gap: 8, borderRadius: 8, backgroundColor: colors.penSoft },
+  panelTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 },
-  input: { flexGrow: 1, minWidth: 180, height: 40, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, paddingHorizontal: 10,
-    backgroundColor: '#fff' },
-  action: { paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: '#1f6feb',
-    backgroundColor: '#fff' },
-  actionActive: { backgroundColor: '#1f6feb' },
-  actionText: { color: '#1f6feb', fontWeight: '600' },
-  actionTextActive: { color: '#fff' },
-  disabled: { opacity: 0.5 },
-  error: { color: '#cf222e', marginTop: 8 },
+  input: { flexGrow: 1, minWidth: 180, height: 44, borderWidth: 1, borderColor: colors.muted, borderRadius: 8, paddingHorizontal: 10,
+    color: colors.text, backgroundColor: colors.page },
+  error: { color: colors.error, marginTop: 8 },
 });

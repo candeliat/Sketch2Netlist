@@ -9,7 +9,7 @@ import { PhotoInputProps, styles } from './photoInputShared';
 const PICK_QUALITY = 0.8;
 
 /** İki alan: "Fotoğraf yükle" galeriyi, "Fotoğraf çek" kamerayı açar. Seçilen fotoğrafın adresini onPhoto'ya verir. */
-export function PhotoInput({ onPhoto, onError, disabled }: PhotoInputProps) {
+export function PhotoInput({ onPhoto, onError, disabled, compact }: PhotoInputProps) {
   async function pick(source: 'camera' | 'library') {
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -24,15 +24,16 @@ export function PhotoInput({ onPhoto, onError, disabled }: PhotoInputProps) {
 
   return (
     <View style={styles.row}>
-      <Area title="Fotoğraf yükle" hint="Galeriden seç" onPress={() => pick('library')} disabled={disabled} />
-      <Area title="Fotoğraf çek" hint="Kamerayı aç" onPress={() => pick('camera')} disabled={disabled} />
+      <Area title="Fotoğraf yükle" hint="Galeriden seç" onPress={() => pick('library')} disabled={disabled} compact={compact} />
+      <Area title="Fotoğraf çek" hint="Kamerayı aç" onPress={() => pick('camera')} disabled={disabled} compact={compact} />
     </View>
   );
 }
 
-function Area(props: { title: string; hint: string; onPress: () => void; disabled?: boolean }) {
+function Area(props: { title: string; hint: string; onPress: () => void; disabled?: boolean; compact?: boolean }) {
   return (
-    <Pressable onPress={props.onPress} disabled={props.disabled} style={[styles.area, props.disabled && styles.disabled]}>
+    <Pressable onPress={props.onPress} disabled={props.disabled} accessibilityRole="button"
+      style={[styles.area, props.compact && styles.compact, props.disabled && styles.disabled]}>
       <Text style={styles.title}>{props.title}</Text>
       <Text style={styles.hint}>{props.hint}</Text>
     </Pressable>
