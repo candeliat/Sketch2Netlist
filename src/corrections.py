@@ -74,7 +74,8 @@ def edge_point(x, y, box):
 
 
 # Çevrilince yer değiştiren rol çiftleri: iki uçluların kutupları, transistörde kollektör-emetör, op-amp'ta girişler.
-FLIPPED = {"anot": "katot", "katot": "anot", "arti": "eksi", "eksi": "arti", "kollektor": "emetor", "emetor": "kollektor"}
+FLIPPED = {"anot": "katot", "katot": "anot", "arti": "eksi", "eksi": "arti", "kollektor": "emetor", "emetor": "kollektor",
+           "giren": "cikan", "cikan": "giren"}
 
 
 def apply_flips(detections, role_map, edits):

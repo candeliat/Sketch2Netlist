@@ -35,12 +35,15 @@ def shifted(point, offset):
 
 
 def two_pin_line(cls, a, b, number):
-    """İki uçlu elemanın satırı. a: birinci uç (anot, +), b: ikinci uç. Programda gerilim kaynağının + ucu ikinci noktadır."""
+    """İki uçlu elemanın satırı. a: birinci uç (anot, +), b: ikinci uç. Programda gerilim kaynağının + ucu ikinci noktadır.
+
+    AC akım kaynağı programda yok: None döner, yerine yazı konur (DC gibi yazmak devreyi sessizce değiştirirdi).
+    """
     ab, ba = f"{a[0]} {a[1]} {b[0]} {b[1]}", f"{b[0]} {b[1]} {a[0]} {a[1]}"
     return {"resistor": f"r {ab} 0 {number}", "inductor": f"l {ab} 0 {number} 0", "capacitor.unpolarized": f"c {ab} 0 {number} 0",
             "capacitor.polarized": f"209 {ab} 0 {number} 0 0 1", "diode": f"d {ab} 2 default",
             "diode.light_emitting": f"162 {ab} 2 default-led 1 0 0 0.01", "switch": f"s {ab} 0 1 false",
-            "lamp": f"181 {ab} 0 300 100 120 0.4 0.4", "voltage.dc": f"v {ba} 0 0 40 {number} 0 0 0.5",
+            "lamp": f"181 {ab} 0 300 100 120 0.4 0.4", "current.dc": f"i {ab} 0 {number}", "voltage.dc": f"v {ba} 0 0 40 {number} 0 0 0.5",
             "voltage.battery": f"v {ba} 0 0 40 {number} 0 0 0.5", "voltage.ac": f"v {ba} 0 1 1000 {number} 0 0 0.5"}.get(cls)
 
 

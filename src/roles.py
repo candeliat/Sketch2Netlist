@@ -15,6 +15,11 @@ from src import orientation, wires
 TWO_TERMINAL_ROLES = {"diode": ("anot", "katot"), "diode.light_emitting": ("anot", "katot"),
                       "capacitor.polarized": ("arti", "eksi"), "voltage.dc": ("arti", "eksi"),
                       "voltage.battery": ("arti", "eksi"), "voltage.ac": ("arti", "eksi")}
+CURRENT_SOURCES = {"current.dc", "current.ac"}  # Uçları: "giren" (okun kuyruğu), "cikan" (okun ucu).
+# Akım kaynağının oku, dairenin içinde ona değmeyen mürekkep parçasıdır: kutu kenarına bu orandan (kutu boyunun) yakın parça daire sayılır.
+SOURCE_RIM = 0.08
+SOURCE_ARROW_MIN = 0.2   # Okun en küçük boyu (kutu boyunun oranı); altı leke sayılır.
+SOURCE_CENTER = 0.1      # Ok kutusu dairenin merkezine en çok bu kadar uzak olabilir. Neden: kopuk çizilmiş dairenin yayı da ayrı bir parça oluyor.
 # Ok başı ölçümü: merkez-uç doğrusunun DIŞ yarısında (orta noktadan uca) bu genişlikte (kutu kısa kenarının oranı) şerit.
 # Neden dış yarı: iç yarıda baz çubuğu iki uca da aynı mürekkebi ekliyor ve farkı siliyor (d23_C271 TIP32C: tam şeritte
 # oran 1,13, dış yarıda 2,0; ok olan uç doğru bulundu).
@@ -84,6 +89,45 @@ def two_terminal_roles(cls, points, box, angle):
     if len(order) > 1:
         roles[second] = (order[-1], method)
     return roles
+
+
+def arrow_vector(ink, box, upright):
+    """Akım kaynağının içindeki okun yönü (birim vektör, y aşağı); bulunamaz ya da belirsizse None. upright: uçlar dikey eksende mi?
+
+    Ok, daireye değmeyen en uzun mürekkep parçasıdır; uç eksenindeki iki üçte birlerden yana çok açılanı ok başıdır.
+    Neden kendi boyuna göre: ok çoğu çizimde dairenin ortasında değil; daireyi ikiye bölüp mürekkep saymak yanılıyordu.
+    """
+    x1, y1, x2, y2 = (max(0, int(v)) for v in box)
+    window = ink[y1:y2, x1:x2].astype(np.uint8)
+    if window.size == 0:
+        return None
+    (h, w), (_, marks, stats, _) = window.shape, cv2.connectedComponentsWithStats(window, connectivity=8)
+    best, size = None, SOURCE_ARROW_MIN * max(h, w)
+    for k, (x, y, bw, bh, _) in enumerate(stats[1:], 1):
+        inside = min(x / w, y / h, (w - x - bw) / w, (h - y - bh) / h) >= SOURCE_RIM
+        central = max(abs(x + bw / 2 - w / 2) - bw / 2, abs(y + bh / 2 - h / 2) - bh / 2) <= SOURCE_CENTER * max(h, w)
+        if inside and central and max(bw, bh) > size:
+            best, size = k, max(bw, bh)
+    if best is None:
+        return None
+    ys, xs = np.nonzero(marks == best)
+    along, across = (ys, xs) if upright else (xs, ys)
+    third = np.ptp(along) / 3
+    first, second = np.ptp(across[along <= along.min() + third]) + 1, np.ptp(across[along >= along.max() - third]) + 1
+    if max(first, second) < ARROW_MIN_RATIO * min(first, second):
+        return None
+    sign = -1 if first > second else 1
+    return (0, sign) if upright else (sign, 0)
+
+
+def current_source_roles(points, box, ink):
+    """Akım kaynağı: {"giren": okun kuyruğu yanındaki düğüm, "cikan": okun ucundaki}. Ok bulunamazsa varsayılan: yukarı bakar."""
+    (xa, ya), (xb, yb) = [*points.values(), center(box), center(box)][:2]  # Neden uçlardan: kanatları geniş okun eni boyunu geçebiliyor.
+    vector = arrow_vector(ink, box, abs(ya - yb) >= abs(xa - xb)) if ink is not None else None
+    order, method = facing(points, box, vector or (0, -1)), "ok" if vector else "varsayilan"
+    if len(order) < 2:
+        return {"cikan": (order[0], method)} if order else {}
+    return {"giren": (order[-1], method), "cikan": (order[0], method)}
 
 
 def longest_run(column):
@@ -215,6 +259,8 @@ def assign_roles(detections, nets, angles, ink=None):
         cls = det["sinif"]
         if cls in TWO_TERMINAL_ROLES:
             out[index] = two_terminal_roles(cls, points, det["kutu"], angle)
+        elif cls in CURRENT_SOURCES:
+            out[index] = current_source_roles(points, det["kutu"], ink if cls == "current.dc" else None)  # AC'de "~" ok sanılıyor
         elif cls in ("transistor.bjt", "transistor.fet"):
             out[index] = transistor_roles(points, det["kutu"], angle, ink)
         elif cls == "operational_amplifier":

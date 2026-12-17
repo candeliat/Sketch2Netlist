@@ -28,6 +28,7 @@ CLASS_IDS = {"capacitor.polarized": 3, "capacitor.unpolarized": 4, "crossover": 
              "gnd": 13, "inductor": 14, "integrated_circuit": 16, "junction": 19, "lamp": 20, "logic_gate": 0,
              "operational_amplifier": 28, "resistor": 37, "switch": 42, "terminal": 43, "text": 44,
              "transistor.bjt": 47, "transistor.fet": 48, "voltage.ac": 53, "voltage.battery": 54, "voltage.dc": 55,
+             "current.dc": 55, "current.ac": 53,  # hazır kodda akım kaynağı yok; uçları gerilim kaynağıyla aynı yerde
              "other_component": 51}
 JOIN_STRATEGY = "scale_completion"  # Yayımlanan en iyi bağlama (insan doğrulamalı 31 görüntüde F1 0,88).
 # Kesişimler (crossover) bağlamaya eleman olarak verilsin mi? Neden ayar: hazır kod kesişimi junction gibi bir uç
@@ -58,7 +59,7 @@ FIT_PIN_AXIS = True
 PIN_REACH = 0.25         # Tel ucunun kutuya en büyük uzaklığı (kutunun uzun kenarının katı); bundan uzaktaki uç başka elemanındır.
 PINS_ON_SHORT_EDGES = {"resistor", "inductor", "diode", "diode.light_emitting", "lamp", "switch"}  # hazır kodun uç kuralı
 PINS_ON_LONG_EDGES = {"capacitor.polarized", "capacitor.unpolarized"}
-PINS_VERTICAL = {"voltage.dc", "voltage.ac", "voltage.battery"}
+PINS_VERTICAL = {"voltage.dc", "voltage.ac", "voltage.battery", "current.dc", "current.ac"}
 AXIS_MARGIN = 1.05       # Çokgenin eni/boyu bu kadar farklı yapılır; hazır kod yalnız hangisinin uzun olduğuna bakıyor.
 # Tel çıkarıcıya verilen görüntü: "gri" (hazır kodun Sauvola eşiklemesi), "ikili" (Aşama 3) ya da "ikili_temiz" (defter
 # çizgileri silinmiş ikili). Doğrulama F1 (gerçek kutu, kesişimsiz): gri 0,687, ikili 0,696, ikili_temiz 0,711 → seçildi.

@@ -15,11 +15,12 @@ const MIN_HEIGHT = 480;
 const PANEL_MIN_WIDTH = 360;
 const GAP = 16;
 // Değeri olan sınıflar; diyot ve transistörde değer netliste girmez.
-const VALUE_CLASSES = ['resistor', 'capacitor.unpolarized', 'capacitor.polarized', 'inductor', 'voltage.dc', 'voltage.battery', 'voltage.ac'];
+const VALUE_CLASSES = ['resistor', 'capacitor.unpolarized', 'capacitor.polarized', 'inductor', 'voltage.dc', 'voltage.battery', 'voltage.ac',
+  'current.dc', 'current.ac'];
 const CLASS_NAMES: Record<string, string> = {
   resistor: 'Direnç', 'capacitor.unpolarized': 'Kondansatör', 'capacitor.polarized': 'Kutuplu kondansatör', inductor: 'Bobin',
   diode: 'Diyot', 'diode.light_emitting': 'LED', 'transistor.bjt': 'Transistör (BJT)', 'transistor.fet': 'Transistör (FET)',
-  'voltage.dc': 'DC kaynak', 'voltage.battery': 'Pil', 'voltage.ac': 'AC kaynak', operational_amplifier: 'Op-amp', gnd: 'Toprak',
+  'voltage.dc': 'DC kaynak', 'voltage.battery': 'Pil', 'voltage.ac': 'AC kaynak', 'current.dc': 'DC akım kaynağı', 'current.ac': 'AC akım kaynağı', operational_amplifier: 'Op-amp', gnd: 'Toprak',
   terminal: 'Açık uç', switch: 'Anahtar', lamp: 'Lamba', integrated_circuit: 'Entegre', logic_gate: 'Mantık kapısı',
 };
 const FLIP_NAMES: Record<string, string> = {
@@ -146,13 +147,13 @@ function ElementPanel({ element, classes, busy, onClass, onValue, onFlip }: {
 }) {
   const read = element.deger_kaynagi === 'ocr' || element.deger_kaynagi === 'elle';
   // AC kaynağın netlist değeri "SIN(0 5 1k)" biçiminde; kutuya olduğu gibi konsa geri okunamaz.
-  const [text, setText] = useState(read && element.sinif !== 'voltage.ac' ? element.deger ?? '' : '');
+  const [text, setText] = useState(read && !element.sinif.endsWith('.ac') ? element.deger ?? '' : '');
   return (
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{label(element)}</Text>
       {VALUE_CLASSES.includes(element.sinif) && (
         <View style={styles.row}>
-          <TextInput style={styles.input} value={text} onChangeText={setText} placeholder="Değer (4.7k, 100nF, 12V)" placeholderTextColor="#888" autoCapitalize="none"
+          <TextInput style={styles.input} value={text} onChangeText={setText} placeholder="Değer (4.7k, 100nF, 12V, 2mA)" placeholderTextColor="#888" autoCapitalize="none"
             autoCorrect={false} onSubmitEditing={() => text.trim() && onValue(text.trim())} />
           <Action title="Değeri kaydet" disabled={busy || !text.trim()} onPress={() => onValue(text.trim())} />
         </View>

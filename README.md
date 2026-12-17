@@ -69,8 +69,32 @@ Düzeltme kuralları yalnız eğitim çizerlerinin okumalarında geliştirildi; 
 çıkardı. Bağlamlı çözme, yazının yanındaki elemana uymayan okumalarda (direncin yanında farad gibi) sıradaki olası okumaya bakar.
 Tam tablo: [`outputs/ocr_sonuclari.csv`](outputs/ocr_sonuclari.csv).
 
+### Bağlantılar (94 görüntü: 55 doğrulama, 39 test)
+
+Ölçü: aynı düğüme bağlı eleman çiftleri. "Toplam F1" bütün çiftleri birlikte sayar, büyük devreler ağır basar; "görüntü ortalaması"
+her devreyi eşit sayar.
+
+| Bölüm | Kutular | Toplam F1 | Görüntü ortalaması | Bütün bağlantıları doğru devre |
+|---|---|---|---|---|
+| Doğrulama | gerçek | 0,828 | 0,866 | 14 / 55 |
+| Doğrulama | YOLO'nun bulduğu | 0,725 | 0,787 | 10 / 55 |
+| Test | gerçek | 0,836 | 0,878 | 18 / 39 |
+| **Test** | **YOLO'nun bulduğu** | **0,794** | **0,817** | **12 / 39** |
+
+Yanlış birleşen teller için eklenen son üç kural toplam F1'i doğrulamada 0,688'den 0,725'e, testte 0,775'ten 0,794'e çıkardı. Kurallar 18
+doğrulama görüntüsüne bakılarak yazıldı; testteki fark bu kadar görüntüyle kesin değil (%95 aralık −0,010..+0,045). Doğrulamadaki yanlış
+bağlantıların çoğu tek bir kalabalık çizimden geliyor; o çizim hariç doğrulama F1'i 0,825.
+Tam tablo: [`outputs/kaggle10_kural/asama7/netlist_ozet.csv`](outputs/kaggle10_kural/asama7/netlist_ozet.csv).
+
+### Ek veriyle eğitim denemesi
+
+Eğitime Digitize-HCD çizimleri eklendi (Kaggle 12), ardından sentetik yapıştırma da eklendi (Kaggle 13). Doğrulamada mAP50 0,825'ten
+0,835 ve 0,848'e çıktı, testte 0,760'tan 0,750'ye indi; bağlantı F1'inde güvenilir bir fark görülmedi. Bu yüzden kullanılan model değişmedi.
+
 ### Bilinen sınırlar
 - El yazısı değerlerin yaklaşık %17'si yanlış okunuyor ya da değere çevrilemiyor.
+- Akım kaynağını model henüz tanımıyor (çoğunlukla AC gerilim kaynağı sanıyor); uygulamada türü elle "akım kaynağı" yapılabiliyor.
+- Uçlara değerek çizilen gerilim okları tel sanılıp devreyi kısa devre gösterebiliyor.
 - Ampermetre ve voltmetre için ayrı sınıf yok; "diğer eleman" olarak bulunuyor ve netliste girmiyor.
 - Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor.
 - Eğik açıyla çekimde (perspektif) düzeltme uygulamada kapalı; kâğıda tam tepeden çekin. Yan ve hafif dönük fotoğraf düzeltiliyor.
@@ -143,4 +167,5 @@ dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı 
 - **Veri seti:** Johannes Bayer, *A Public Ground-Truth Dataset for Handwritten Circuit Diagram Images* (CGHD),
   [doi:10.5281/zenodo.17469897](https://doi.org/10.5281/zenodo.17469897), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Bu repodaki örnek fotoğraflar bu setten alındı; kırpıldı, küçültüldü, üzerine kutu ve metin eklendi.
+- **Ek veri (denendi, kullanılan modelde yok):** N. Ahmed vd., *Digitize-HCD*, Data in Brief 59 (2025) 111315.
 - **Tespit modeli:** [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).

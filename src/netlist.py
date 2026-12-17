@@ -13,11 +13,12 @@ from src import ocr, supply
 
 SPICE_PREFIX = {"resistor": "R", "capacitor.unpolarized": "C", "capacitor.polarized": "C", "inductor": "L",
                 "diode": "D", "diode.light_emitting": "D", "transistor.bjt": "Q", "transistor.fet": "M",
-                "voltage.dc": "V", "voltage.battery": "V", "voltage.ac": "V", "operational_amplifier": "X"}
+                "voltage.dc": "V", "voltage.battery": "V", "voltage.ac": "V", "current.dc": "I", "current.ac": "I",
+                "operational_amplifier": "X"}
 # Değer okunamazsa konan varsayılanlar. Neden bu değerler: yaygın ders devrelerinde tipik büyüklükler; çalışma noktası
 # analizi çözülebilsin diye. Hepsi çıktıda "VARSAYILAN" diye işaretlenir.
-DEFAULT_VALUES = {"R": 1e3, "C": 1e-6, "L": 1e-3, "V": 5.0}
-AC_AMPLITUDE, AC_FREQUENCY = 1.0, 1e3  # Değeri okunamayan AC kaynak: 1 V, 1 kHz sinüs (varsayılan).
+DEFAULT_VALUES = {"R": 1e3, "C": 1e-6, "L": 1e-3, "V": 5.0, "I": 1e-3}
+AC_AMPLITUDE, AC_FREQUENCY = {"voltage.ac": 1.0, "current.ac": 1e-3}, 1e3  # Değeri okunamayan AC kaynak: 1 V ya da 1 mA, 1 kHz sinüs.
 # SPICE ön ekleri (SPICE'ta "M" mili demektir; mega "Meg").
 SPICE_SUFFIXES = (("T", 1e12), ("G", 1e9), ("Meg", 1e6), ("k", 1e3), ("", 1.0), ("m", 1e-3), ("u", 1e-6), ("n", 1e-9),
                   ("p", 1e-12), ("f", 1e-15))
@@ -135,6 +136,7 @@ def element_name(prefix, label, used):
 # SPICE satırındaki uç sırası (rol adlarıyla). Kutupsuz iki uçlularda u1, u2.
 PIN_ORDER = {"R": ("u1", "u2"), "L": ("u1", "u2"), "C": ("u1", "u2"), "C+": ("arti", "eksi"), "D": ("anot", "katot"),
              "Q": ("kollektor", "baz", "emetor"), "M": ("kollektor", "baz", "emetor"), "V": ("arti", "eksi"),
+             "I": ("giren", "cikan"),  # SPICE'ta akım birinci düğümden kaynağın içinden ikinciye akar: ok ikinci düğüme bakar
              "X": ("arti", "eksi", "cikis")}
 
 
@@ -143,9 +145,9 @@ def value_text(prefix, cls, label, name, params):
     value = (label or {}).get("deger")
     if value and ocr.value_fits_class(value, cls):
         number = value["value"]
-        return (f"SIN(0 {spice_number(number)} {spice_number(AC_FREQUENCY)})" if cls == "voltage.ac" else spice_number(number)), label.get("kaynak", "ocr")
-    if cls == "voltage.ac":
-        return f"SIN(0 {spice_number(AC_AMPLITUDE)} {spice_number(AC_FREQUENCY)})", "varsayilan"
+        return (f"SIN(0 {spice_number(number)} {spice_number(AC_FREQUENCY)})" if cls in AC_AMPLITUDE else spice_number(number)), label.get("kaynak", "ocr")
+    if cls in AC_AMPLITUDE:
+        return f"SIN(0 {spice_number(AC_AMPLITUDE[cls])} {spice_number(AC_FREQUENCY)})", "varsayilan"
     params.append(f".param {name}_deger={spice_number(DEFAULT_VALUES[prefix])} ; VARSAYILAN: değer okunamadı")
     return f"{{{name}_deger}}", "varsayilan"
 
@@ -187,7 +189,7 @@ def build_element(index, det, role_map, label, names, used, params, texts):
         nodes = nodes + [nodes[2]]  # gövde kaynağa bağlı
     if prefix in DEFAULT_VALUES:  # sayısal değer: konumlu çıktı (falstad.py) için
         read = (label or {}).get("deger") if record["deger_kaynagi"] != "varsayilan" else None
-        record["sayi"] = read["value"] if read else AC_AMPLITUDE if cls == "voltage.ac" else DEFAULT_VALUES[prefix]
+        record["sayi"] = read["value"] if read else AC_AMPLITUDE.get(cls, DEFAULT_VALUES[prefix])
     record["deger"], record["satir"] = value, " ".join([name, *nodes, tail])
     return record
 
@@ -276,7 +278,7 @@ def spice_text(elements, skipped, params, warnings, sources=()):
 
 
 def floating_nodes(elements, sources):
-    """0 düğümüne doğru akım yolu olmayan SPICE düğümleri (sıralı liste). Kondansatör, transistör kapısı ve op-amp girişi doğru akım geçirmez.
+    """0 düğümüne doğru akım yolu olmayan SPICE düğümleri (sıralı liste). Kondansatör, akım kaynağı, transistör kapısı ve op-amp girişi yol sayılmaz.
 
     Neden: SPICE bu düğümlerin gerilimini hesaplayamaz ("singular matrix"); çoğunlukla fotoğrafta kopuk kalan bir telin izidir.
     """
@@ -288,7 +290,7 @@ def floating_nodes(elements, sources):
         nodes |= set(element["satir"].split()[1:4]) if element["sinif"] in THREE_PIN else set(pins.values())
         if element["sinif"] == "operational_amplifier":
             links += [[pins["cikis"], "0"]] if "cikis" in pins else []
-        elif not element["sinif"].startswith("capacitor"):
+        elif not element["sinif"].startswith(("capacitor", "current")):
             conducting = [node for role, node in pins.items() if not (element["sinif"] == "transistor.fet" and role == "baz")]
             links += [[conducting[0], other] for other in conducting[1:]]
     grounded, size = {"0"}, 0

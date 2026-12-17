@@ -69,6 +69,13 @@ def source(alternating):
     return shapes + plus(-0.13, 0) + [line((0.13, -0.05), (0.13, 0.05))]
 
 
+def current_source(alternating):
+    """Daire içinde ok (birinci uçtan ikinciye akan akım); AC'de yanında sinüs."""
+    shapes = leads(0.24) + [("daire", (0, 0), 0.24), line((-0.16, 0), (0.1, 0)), arrow((-0.16, 0), (0.17, 0))]
+    wave = [line(*[(-0.1 + 0.2 * t / 16, -0.13 - 0.04 * math.sin(2 * math.pi * t / 16)) for t in range(17)])]
+    return shapes + (wave if alternating else [])
+
+
 def switch():
     """Açık anahtar."""
     return leads(0.18) + [line((-0.18, 0), (0.15, -0.17))]
@@ -112,6 +119,7 @@ SYMBOLS = {"resistor": (resistor(), TWO_PINS), "inductor": (inductor(), TWO_PINS
            "capacitor.polarized": (capacitor(True), TWO_PINS), "diode": (diode(False), TWO_PINS),
            "diode.light_emitting": (diode(True), TWO_PINS), "voltage.battery": (battery(), TWO_PINS),
            "voltage.dc": (source(False), TWO_PINS), "voltage.ac": (source(True), TWO_PINS), "switch": (switch(), TWO_PINS),
+           "current.dc": (current_source(False), TWO_PINS), "current.ac": (current_source(True), TWO_PINS),
            "lamp": (lamp(), TWO_PINS), "transistor.bjt": (bjt(False), TRANSISTOR_PINS), "transistor.fet": (fet(), TRANSISTOR_PINS),
            "operational_amplifier": (opamp(), {"eksi": (-0.5, -0.2), "arti": (-0.5, 0.2), "cikis": (0.5, 0)})}
 PNP_SHAPES = bjt(True)

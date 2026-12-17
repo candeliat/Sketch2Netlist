@@ -60,7 +60,7 @@ MAX_BARE_DIGITS = 2
 MAX_BARE_MICROFARAD = 10  # Neden: "0,22", "4,7" µF yazımı; daha büyüğü pF da olabilir, belirsiz.
 # Eleman sınıfı → kabul edilen birim. Neden: en yakın eleman yanlış olabilir, ama farad bir dirence ait olamaz.
 CLASS_UNIT = {"resistor": "Ω", "capacitor.unpolarized": "F", "capacitor.polarized": "F", "inductor": "H",
-              "voltage.dc": "V", "voltage.ac": "V", "voltage.battery": "V"}
+              "voltage.dc": "V", "voltage.ac": "V", "voltage.battery": "V", "current.dc": "A", "current.ac": "A"}
 # Birimi yazılmamış değerlerde ön ekin uyduğu birimler ("10k" yalnız direnç, "10n" kondansatör ya da bobin olabilir).
 PREFIX_UNITS = {"k": {"Ω"}, "K": {"Ω"}, "M": {"Ω"}, "p": {"F"}, "P": {"F"}, "n": {"F", "H"}, "µ": {"F", "H"}, "u": {"F", "H"}, "m": {"H"}}
 # Eleman adının harf kısmı → sınıflar (R1 → direnç). Şemalarda yaygın adlandırma.
@@ -69,7 +69,7 @@ REF_CLASSES = {"R": {"resistor"}, "P": {"resistor"}, "RV": {"resistor"}, "VR": {
                "D": {"diode", "diode.light_emitting"}, "LED": {"diode.light_emitting"},
                "Q": {"transistor.bjt", "transistor.fet"}, "T": {"transistor.bjt", "transistor.fet"},
                "S": {"switch"}, "SW": {"switch"}, "V": {"voltage.dc", "voltage.ac", "voltage.battery"},
-               "B": {"voltage.battery"}, "BT": {"voltage.battery"},
+               "I": {"current.dc", "current.ac"}, "B": {"voltage.battery"}, "BT": {"voltage.battery"},
                "U": {"integrated_circuit", "operational_amplifier"}, "IC": {"integrated_circuit", "operational_amplifier"}}
 # Eleman adlarında rakam yerine okunan harfler: DI → D1, CS → C5. V hariç (VI 41 kez gerçek yazı), S → 5 yalnız C ve D'de
 # (RS 112 kez gerçek yazı). 1C3 → IC3.

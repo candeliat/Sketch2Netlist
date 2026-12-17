@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src import corrections, netlist, ocr, photo_check, supply, upright, wires  # noqa: E402
+from src import corrections, netlist, ocr, photo_check, roles, supply, upright, wires  # noqa: E402
 
 
 def part(cls, x, y, w=60, h=30):
@@ -66,6 +66,24 @@ class SupplyArrows(unittest.TestCase):
             ink = np.zeros((200, 200), bool)
             ink[40:100, 129:132], ink[130:190, 129:132] = top, bottom
             self.assertEqual(supply.arrows_to_terminals([part("gnd", 100, 100)], ink)[0]["sinif"], expected)
+
+
+class CurrentSource(unittest.TestCase):
+    """Akım kaynağı: ok yönü, SPICE satırı ve düzeltme listesi."""
+
+    def test_arrow_and_spice(self):
+        """Ok hangi uca bakıyorsa akım o uçtan çıkar; SPICE'ta o düğüm ikinci sıradadır."""
+        det, points = part("current.dc", 100, 100, 60, 60), {1: (130.0, 100.0), 2: (130.0, 160.0)}
+        for head, expected in ((115, (2, 1)), (145, (1, 2))):
+            ink = np.zeros((260, 260), np.uint8)
+            cv2.line(ink, (130, 115), (130, 145), 1, 2)
+            for x in (120, 140):
+                cv2.line(ink, (130, head), (x, 125 if head == 115 else 135), 1, 2)
+            found = roles.current_source_roles(points, det["kutu"], ink > 0)
+            self.assertEqual((found["giren"], found["cikan"]), tuple((n, "ok") for n in expected))
+        row = netlist.build_element(0, det, found, {"deger": ocr.parse_value("2mA")}, {1: "N1", 2: "0"}, set(), [], [])
+        self.assertEqual(row["satir"], "I1 N1 0 2m")
+        self.assertIn("current.dc", corrections.CLASSES)
 
 
 class Corrections(unittest.TestCase):

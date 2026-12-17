@@ -5,6 +5,7 @@ doğrulama ve test görüntüleri önceki deneylerle aynı kalır, sonuçlar do�
 """
 import json
 import random
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -17,6 +18,9 @@ HCD_MAP = {"BJT-NPN": "transistor.bjt", "BJT-PNP": "transistor.bjt", "Capacitor"
            "GND": "gnd", "I-AC": "other_component", "I-DC": "other_component", "Inductor": "inductor", "MOSFET-N": "transistor.fet",
            "MOSFET-P": "transistor.fet", "Op-Amp": "operational_amplifier", "Resistor": "resistor", "V-AC": "voltage.ac",
            "V-DC": "voltage.dc", "V-DC (one port)": "terminal", "Wire Crossover": "crossover", "Zener Diode": "diode"}
+# Akım kaynağı deneyi (Kaggle 15): iki yeni sınıf. CGHD'de akım kaynağı etiketi hiç yok, örneklerin tümü HCD'den gelir.
+CURRENT_MAP = {**HCD_MAP, "I-AC": "current.ac", "I-DC": "current.dc"}
+HOLDOUT_SPLIT = "hcd_val"  # Eğitime girmeyen HCD çizimlerinin klasör adı (images/hcd_val, labels/hcd_val).
 # HCD'de etiketlenmemiş sınıflar, önceki modelimize işaretletilir. Neden: etiketsiz bırakılan nesneyi model "arka plan" öğrenirdi.
 PSEUDO_CLASSES = {"junction", "terminal", "crossover"}
 PSEUDO_CONF = 0.5         # Sözde etiket için güven eşiği. Neden uygulamadaki 0,25'ten yüksek: yanlış etiket, eksik etiketten zararlı.
@@ -72,10 +76,32 @@ def pseudo_boxes(model, image, names, manual):
     return out
 
 
-def add_hcd(source, data, names, weights, text_index):
+def add_classes(yaml_path, new_names):
+    """dataset.yaml'ın sınıf listesinin SONUNA yeni sınıflar ekler. Çıktı: yeni ad listesi. Neden sona: eski etiket numaraları değişmesin."""
+    import yaml
+    cfg = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8"))
+    names = list(cfg["names"].values()) if isinstance(cfg["names"], dict) else list(cfg["names"])
+    names += [n for n in new_names if n not in names]
+    cfg.update(names=dict(enumerate(names)), nc=len(names))
+    Path(yaml_path).write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return names
+
+
+def holdout_files(file_names, ratio):
+    """Eğitime girmeyecek HCD dosyaları: çizim numarasına göre sondaki ratio kadarı. Çıktı: küme.
+
+    Neden rastgele değil: aynı devrenin çizimleri uzak numaralarda yineleniyor, ardışık çizimler aynı elden çıkmış olabilir; blok ayırmak
+    aynı çizerin iki tarafa düşmesini azaltır. Çizer bilgisi veri setinde yok, bu yüzden tam çizer ayrımı garanti değildir.
+    """
+    ordered = sorted(file_names, key=lambda n: (int(re.findall(r"\d+", Path(n).stem)[-1]), n))
+    return set(ordered[len(ordered) - round(ratio * len(ordered)):])
+
+
+def add_hcd(source, data, names, weights, text_index, mapping=HCD_MAP, holdout=0.0):
     """Digitize-HCD'yi eğitim kümesine ekler (hcd_*.jpg). Girdi: veri setinin kökü, YOLO klasörü, sınıf adları, önceki best.pt.
 
-    Çıktı: {sınıf: eklenen kutu}. Yazı kutuları text_annotations.json'dan gelir ("text" sınıfı).
+    mapping: HCD sınıfı → bizim sınıf. holdout: eğitime değil HOLDOUT_SPLIT klasörüne yazılacak oran (0 = hepsi eğitime).
+    Çıktı: {sınıf: eğitime eklenen kutu}. Yazı kutuları text_annotations.json'dan gelir ("text" sınıfı).
     """
     from ultralytics import YOLO
     model, counts = YOLO(str(weights)), defaultdict(int)
@@ -83,11 +109,15 @@ def add_hcd(source, data, names, weights, text_index):
     coco = json.loads((folder / "component_annotations.json").read_text(encoding="utf-8"))
     texts = {t["file_name"]: t["instances"] for t in
              json.loads((folder / "text_annotations.json").read_text(encoding="utf-8"))["data_list"]}
-    categories = {c["id"]: names.index(HCD_MAP[c["name"]]) for c in coco["categories"]}
+    categories = {c["id"]: names.index(mapping[c["name"]]) for c in coco["categories"]}
     marks = defaultdict(list)
     for a in coco["annotations"]:
         x, y, w, h = a["bbox"]
         marks[a["image_id"]].append((categories[a["category_id"]], x, y, x + w, y + h))
+    held = holdout_files([i["file_name"] for i in coco["images"]], holdout)
+    for split in ("train", *([HOLDOUT_SPLIT] if held else [])):
+        for kind in ("images", "labels"):
+            (data / kind / split).mkdir(parents=True, exist_ok=True)
     for info in coco["images"]:
         image = cv2.imread(str(folder / "Circuit Diagram Images" / info["file_name"]))
         boxes = marks[info["id"]] + [(text_index, *t["bbox"]) for t in texts.get(info["file_name"], [])]
@@ -95,10 +125,10 @@ def add_hcd(source, data, names, weights, text_index):
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         boxes = [(c, *(v * scale for v in b)) for c, *b in boxes]
         boxes += pseudo_boxes(model, image, names, [b for b in boxes if b[0] != text_index])
-        stem = f"hcd_{Path(info['file_name']).stem}"
-        cv2.imwrite(str(data / "images/train" / f"{stem}.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-        write_label(data / "labels/train" / f"{stem}.txt", boxes, image.shape[1::-1])
-        for box in boxes:
+        stem, split = f"hcd_{Path(info['file_name']).stem}", HOLDOUT_SPLIT if info["file_name"] in held else "train"
+        cv2.imwrite(str(data / "images" / split / f"{stem}.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        write_label(data / "labels" / split / f"{stem}.txt", boxes, image.shape[1::-1])
+        for box in boxes if split == "train" else ():
             counts[names[box[0]]] += 1
     return dict(counts)
 
