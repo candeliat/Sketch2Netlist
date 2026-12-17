@@ -11,6 +11,7 @@ Neden hazır yöntem: aynı veri setinde (CGHD) insan doğrulamalı 31 görünt�
 import math
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 import cv2
@@ -53,6 +54,14 @@ CONTAINERS = {"other_component"}
 # Hiçbir elemana değmeyen mürekkep tel sayılmaz. Neden: gerilim okları iki ucun arasında, onlara değmeden durur (C126'da Ue, Ua).
 DROP_ISLANDS = True
 ISLAND_PAD_PX = 3        # Mürekkebin kutuya değdi sayılması için pay; tespit kutusu çizimden 1-2 piksel dar kalabiliyor.
+# Uçlara değen gerilim oku da tel sayılmaz: bir ucu açık uçta, iki ucunda da başka tel var ve bir ucunda ok başı. Neden "başka tel" şartı:
+# girişe gelen oklu gerçek telde o ucun tek teli odur. Ok başı, gövdeden ARROW_HEAD kat kalındır; gövdenin hiçbir yeri ARROW_SHAFT katı geçmez.
+# Ölçülen: 3 gerçek okta başlar 7-9 kat, 57 gerçek telden koşulları sağlayan yok.
+DROP_VOLTAGE_ARROWS = True
+ARROW_HEAD, ARROW_SHAFT = 3.0, 1.6
+ARROW_ZONE = 2.0         # Ok başının arandığı bölge: uç kutusundan bu kadar kutu boyu. Ok başı, uç dairesiyle yakın boyda çiziliyor.
+ARROW_SAMPLES = 120      # Tel boyunca kalınlık ölçülen nokta sayısı.
+POINT_REACH = 1.0        # Tel ucu, uç ya da birleşim kutusuna en çok bu kadar (kutu boyunun katı) uzaksa ona bağlı sayılır.
 # İki uçlu elemanda uç eksenini tellerin geldiği yandan belirle (bizim kuralımız). Neden: hazır kod dirençte kutunun en-boy
 # oranına bakıyor (kareye yakın kutuda iki tel aynı uca bağlanıp kısa devre oluyordu), kaynak ve pilde hep dikey varsayıyor.
 FIT_PIN_AXIS = True
@@ -177,6 +186,66 @@ def drop_islands(wires, ink, detections):
             touched.update(np.unique(labels[max(0, y1 - pad):y2 + pad + 1, max(0, x1 - pad):x2 + pad + 1]).tolist())
     blobs = [wire_blobs(labels, wire) for wire in wires]  # mürekkebi bulunamayan tel (boş sözlük) korunur
     return [wire for wire, found in zip(wires, blobs) if not found or set(found) & touched]
+
+
+def wire_thickness(ink, start, end, half):
+    """Doğru boyunca mürekkep kalınlığı (piksel, ARROW_SAMPLES nokta). half: doğrunun iki yanında bakılan uzaklık; tel hafif eğri olabilir."""
+    start, end = np.array(start, float), np.array(end, float)
+    along = (end - start) / max(np.hypot(*(end - start)), 1)
+    offsets, out = np.arange(-half, half + 1), np.zeros(ARROW_SAMPLES)
+    for k, t in enumerate(np.linspace(0, 1, ARROW_SAMPLES)):
+        points = np.round(start + (end - start) * t + offsets[:, None] * np.array([-along[1], along[0]])).astype(int)
+        inside = (points >= 0).all(axis=1) & (points[:, 0] < ink.shape[1]) & (points[:, 1] < ink.shape[0])
+        line = np.zeros(len(offsets) + 2, bool)
+        line[1:-1][inside] = ink[points[inside, 1], points[inside, 0]]
+        if line.any():
+            edges = np.flatnonzero(np.diff(line.astype(np.int8)))  # doğruya en yakın kesintisiz mürekkep parçası
+            runs = edges.reshape(-1, 2)
+            out[k] = np.ptp(runs[np.argmin(np.abs(runs.mean(axis=1) - half - 0.5))])
+    return out
+
+
+def has_arrow_head(ink, wire, boxes):
+    """Telin yalnız bir ucunda ok başı var mı? boxes: iki uçtaki nokta kutuları (kutuların içi ölçülmez)."""
+    length = np.hypot(wire[0][0] - wire[1][0], wire[0][1] - wire[1][1])
+    sides = [max(b[2] - b[0], b[3] - b[1]) for b in boxes]
+    width = wire_thickness(ink, *wire, int(max(sides)))
+    place = np.array(wire[0]) + np.linspace(0, 1, ARROW_SAMPLES)[:, None] * (np.array(wire[1], float) - np.array(wire[0]))
+    gaps = [np.array([point_gap(p, b) for p in place]) for b in boxes]
+    outside = (gaps[0] > 0) & (gaps[1] > 0) & (width > 0)
+    zones = [outside & (g <= ARROW_ZONE * s) for g, s in zip(gaps, sides)]
+    shaft = outside & ~zones[0] & ~zones[1]
+    if length == 0 or not shaft.any():
+        return False
+    thin = max(np.median(width[shaft]), 1)
+    heads = [z.any() and width[z].max() >= ARROW_HEAD * thin for z in zones]
+    return sum(heads) == 1 and width[shaft].max() <= ARROW_SHAFT * thin
+
+
+def point_gap(point, box):
+    """Noktanın kutuya uzaklığı (içindeyse 0)."""
+    return float(np.hypot(max(box[0] - point[0], 0, point[0] - box[2]), max(box[1] - point[1], 0, point[1] - box[3])))
+
+
+def drop_voltage_arrows(wires, ink, detections):
+    """İki noktaya değen gerilim oklarını (U1, Ue) tellerden çıkarır. Çıktı: kalan teller. Neden: ok tel sayılınca kaynağın iki ucu kısa devre oluyordu."""
+    points = [(d["kutu"], d["sinif"]) for d in detections if d["sinif"] in ("terminal", "junction")]
+
+    def point_at(end):
+        """Tel ucunun bağlı olduğu noktanın sırası; yoksa None."""
+        near = min(range(len(points)), key=lambda i: point_gap(end, points[i][0]), default=None)
+        if near is None:
+            return None
+        box = points[near][0]
+        return near if point_gap(end, box) <= POINT_REACH * max(box[2] - box[0], box[3] - box[1]) else None
+    ends = [tuple(point_at(end) for end in wire) for wire in wires]
+    degree = Counter(p for pair in ends for p in set(pair) if p is not None)
+    keep = []
+    for wire, (a, b) in zip(wires, ends):
+        linked = a is not None and b is not None and a != b and "terminal" in (points[a][1], points[b][1]) and min(degree[a], degree[b]) > 1
+        if not (linked and has_arrow_head(ink, wire, (points[a][0], points[b][0]))):
+            keep.append(wire)
+    return keep
 
 
 def bridge_pairs(wires, box):
@@ -330,6 +399,8 @@ def extract_nets(image_bgr, detections, use_crossover=USE_CROSSOVER, source=WIRE
     wires = detect_wires(gray, to_components(detections, True, dropped)[0] if bridge else components)
     if DROP_ISLANDS and source != "gri":
         wires = drop_islands(wires, gray < 128, detections)
+    if DROP_VOLTAGE_ARROWS and source != "gri":
+        wires = drop_voltage_arrows(wires, gray < 128, detections)
     if bridge and not use_crossover:
         wires = bridge_crossings(wires, [d["kutu"] for d in detections if d["sinif"] == "crossover"])
     if fit_pins:

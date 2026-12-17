@@ -94,7 +94,7 @@ Eğitime Digitize-HCD çizimleri eklendi (Kaggle 12), ardından sentetik yapış
 ### Bilinen sınırlar
 - El yazısı değerlerin yaklaşık %17'si yanlış okunuyor ya da değere çevrilemiyor.
 - Akım kaynağını model henüz tanımıyor (çoğunlukla AC gerilim kaynağı sanıyor); uygulamada türü elle "akım kaynağı" yapılabiliyor.
-- Uçlara değerek çizilen gerilim okları tel sanılıp devreyi kısa devre gösterebiliyor.
+- Entegre sanılan (dikdörtgen çizilmiş) op-amp'in aynı yandaki iki girişi tek düğümde birleşebiliyor.
 - Ampermetre ve voltmetre için ayrı sınıf yok; "diğer eleman" olarak bulunuyor ve netliste girmiyor.
 - Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor.
 - Eğik açıyla çekimde (perspektif) düzeltme uygulamada kapalı; kâğıda tam tepeden çekin. Yan ve hafif dönük fotoğraf düzeltiliyor.

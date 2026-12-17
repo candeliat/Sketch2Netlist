@@ -3,6 +3,7 @@
 CGHD yön kuralı (14.12.2026, doğrulama kırpıntılarıyla gözle çözüldü; outputs/asama7_yon/):
 - Temel duruşta (rotation = 0) elemanın "birinci" ucu solda, "ikinci" ucu sağdadır: diyotta anot solda (ok sağa bakar),
   bataryada + solda, transistörde baz solda (emetör oku sağ altta).
+- İstisna: yuvarlak gerilim kaynaklarında (voltage.dc, voltage.ac) temel duruş dikeydir, + üsttedir (17.12.2026'da çizimlerle görüldü).
 - rotation, bu duruşun görüntüde SAAT YÖNÜNÜN TERSİNE kaç derece döndüğüdür: 90'da birinci uç altta, 270'te üstte.
 - "mirror" kutuplu elemanlarda yalnız "vertical"; sembolü kendi ekseninde çevirir, iki ucun yerini değiştirmez.
   Transistörde mirror etiketi hiç yok → yön bazın yanını verir, emetör/kollektör ayrımını vermez.
@@ -17,6 +18,9 @@ import numpy as np
 ORIENTED_CLASSES = ("diode", "diode.light_emitting", "capacitor.polarized", "voltage.dc", "voltage.battery", "voltage.ac",
                     "transistor.bjt", "transistor.fet", "operational_amplifier")
 ANGLES = (0, 90, 180, 270)
+# Temel duruşu dikey olan sınıflar ve model açısına eklenen düzeltme: + üstte (model 0°) bizim kuralımızda 270°. Neden: CGHD bu sembolleri
+# dikey tanımlıyor; düzeltme yokken DC kaynakların + ucu çoğunlukla ters çıkıyordu.
+UPRIGHT_CLASSES, UPRIGHT_OFFSET = ("voltage.dc", "voltage.ac"), 270
 # Çapraz çizimler (ör. 45°) iki sınıfın arasında kalır; sınırdan bu kadar dereceden yakın etiketler eğitime alınmaz.
 # Neden 15: doğrulamada gözle bakılan eğik diyotlar 30-60° aralığındaydı; sınırın ±15°'si belirsiz sayıldı.
 BOUNDARY_MARGIN_DEG = 15
@@ -76,6 +80,11 @@ def load_model(path):
     return YOLO(str(path))
 
 
+def our_angle(class_name, model_angle):
+    """Modelin (CGHD kuralındaki) açısını birinci ucun solda başladığı ortak kurala çevirir."""
+    return (model_angle + UPRIGHT_OFFSET) % 360 if class_name in UPRIGHT_CLASSES else model_angle
+
+
 def predict_angles(model, image_bgr, detections, axes=None):
     """Yönü önemli elemanların açısını tahmin eder. Çıktı: {tespit sırası: (açı, güven)}.
 
@@ -89,7 +98,7 @@ def predict_angles(model, image_bgr, detections, axes=None):
     results = model.predict(crops, imgsz=CROP_SIZE, verbose=False)
     out = {}
     for i, result in zip(indices, results):
-        scores = {int(result.names[k]): float(p) for k, p in enumerate(result.probs.data)}
+        scores = {our_angle(detections[i]["sinif"], int(result.names[k])): float(p) for k, p in enumerate(result.probs.data)}
         axis = (axes or {}).get(i)
         allowed = [a for a in ANGLES if axis is None or (a % 180 == 0) == (axis == "yatay")]
         best = max(allowed, key=scores.get)

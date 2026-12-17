@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src import corrections, netlist, ocr, photo_check, roles, supply, upright, wires  # noqa: E402
+from src import corrections, netlist, ocr, orientation, photo_check, roles, supply, upright, wires  # noqa: E402
 
 
 def part(cls, x, y, w=60, h=30):
@@ -66,6 +66,32 @@ class SupplyArrows(unittest.TestCase):
             ink = np.zeros((200, 200), bool)
             ink[40:100, 129:132], ink[130:190, 129:132] = top, bottom
             self.assertEqual(supply.arrows_to_terminals([part("gnd", 100, 100)], ink)[0]["sinif"], expected)
+
+
+class VoltageArrow(unittest.TestCase):
+    """Uçlara değen gerilim oku tel sayılmaz (src/wires.py)."""
+
+    def test_arrow_between_terminals(self):
+        """Ok başlı tel çıkar; başsız tel ve ucun tek teli olan oklu tel kalır."""
+        points = [part("terminal", 90, 40, 20, 20), part("terminal", 90, 260, 20, 20)]
+        arrow, rails = ((100, 60), (100, 260)), [((110, 50), (300, 50)), ((110, 270), (300, 270))]
+        for head, wires_in, kept in ((True, [arrow, *rails], 2), (False, [arrow, *rails], 3), (True, [arrow, rails[0]], 2)):
+            ink = np.zeros((320, 320), np.uint8)
+            for start, end in wires_in:
+                cv2.line(ink, start, end, 1, 2)
+            if head:
+                cv2.fillPoly(ink, [np.array([(91, 235), (109, 235), (100, 258)])], 1)
+            self.assertEqual(len(wires.drop_voltage_arrows(wires_in, ink > 0, points)), kept)
+
+
+class SourceAngle(unittest.TestCase):
+    """Yuvarlak kaynakların açı kuralı (src/orientation.py)."""
+
+    def test_plus_side(self):
+        """Model 0° verince DC kaynağın + ucu üstte, pilin + ucu soldadır."""
+        for cls, expected in (("voltage.dc", (0, -1)), ("voltage.battery", (-1, 0))):
+            side = orientation.first_direction(orientation.our_angle(cls, 0))
+            self.assertEqual(tuple(round(v) for v in side), expected)
 
 
 class CurrentSource(unittest.TestCase):
