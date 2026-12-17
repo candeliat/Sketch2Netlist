@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src import corrections, netlist, ocr, orientation, photo_check, roles, supply, upright, wires  # noqa: E402
+from src import corrections, emitter, netlist, ocr, orientation, photo_check, roles, supply, upright, wires  # noqa: E402
 
 
 def part(cls, x, y, w=60, h=30):
@@ -82,6 +82,22 @@ class VoltageArrow(unittest.TestCase):
             if head:
                 cv2.fillPoly(ink, [np.array([(91, 235), (109, 235), (100, 258)])], 1)
             self.assertEqual(len(wires.drop_voltage_arrows(wires_in, ink > 0, points)), kept)
+
+
+class EmitterSide(unittest.TestCase):
+    """Emetör, ok başının olduğu bacaktır (src/emitter.py)."""
+
+    def test_arrow_leg(self):
+        """Ok üst bacaktaysa üst, alttaysa alt; sembol 90° döndürülünce de aynı; ok yoksa karar yok."""
+        for side in (-1, 1, None):
+            ink = np.zeros((121, 121), np.uint8)
+            for start, end in (((0, 60), (40, 60)), ((40, 20), (40, 100)), ((40, 50), (110, 15)), ((40, 70), (110, 105))):
+                cv2.line(ink, start, end, 1, 3)
+            if side:
+                cv2.fillPoly(ink, [np.array([(95, 60 + side * 37), (76, 60 + side * 37), (84, 60 + side * 21)])], 1)
+            for angle in (0, 90):
+                turned = np.ascontiguousarray(np.rot90(ink, angle // 90)) > 0
+                self.assertEqual(emitter.emitter_side(turned, (0, 0, 120, 120), angle), side)
 
 
 class SourceAngle(unittest.TestCase):

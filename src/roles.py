@@ -10,7 +10,7 @@ import math
 import cv2
 import numpy as np
 
-from src import orientation, wires
+from src import emitter, orientation, wires
 
 TWO_TERMINAL_ROLES = {"diode": ("anot", "katot"), "diode.light_emitting": ("anot", "katot"),
                       "capacitor.polarized": ("arti", "eksi"), "voltage.dc": ("arti", "eksi"),
@@ -20,12 +20,7 @@ CURRENT_SOURCES = {"current.dc", "current.ac"}  # Uçları: "giren" (okun kuyru�
 SOURCE_RIM = 0.08
 SOURCE_ARROW_MIN = 0.2   # Okun en küçük boyu (kutu boyunun oranı); altı leke sayılır.
 SOURCE_CENTER = 0.1      # Ok kutusu dairenin merkezine en çok bu kadar uzak olabilir. Neden: kopuk çizilmiş dairenin yayı da ayrı bir parça oluyor.
-# Ok başı ölçümü: merkez-uç doğrusunun DIŞ yarısında (orta noktadan uca) bu genişlikte (kutu kısa kenarının oranı) şerit.
-# Neden dış yarı: iç yarıda baz çubuğu iki uca da aynı mürekkebi ekliyor ve farkı siliyor (d23_C271 TIP32C: tam şeritte
-# oran 1,13, dış yarıda 2,0; ok olan uç doğru bulundu).
-ARROW_BAND_RATIO = 0.25
-# Emetör, ok puanı diğer uçtan en az bu kat büyükse "ok" yöntemiyle seçilir; değilse temel duruş varsayılır.
-# Neden 1,2: dolu ok başı şeritteki mürekkebi belirgin artırır; %20'den küçük farklar çizim gürültüsü sayıldı.
+# Akım kaynağında ok başı olan uç, diğerinden en az bu kat geniş olmalı. Neden 1,2: %20'den küçük farklar çizim gürültüsü sayıldı.
 ARROW_MIN_RATIO = 1.2
 # "+" işareti araması: giriş ucunun hizasında, elemanın içine doğru bu aralıkta (kutu genişliğinin oranı) pencere.
 SIGN_WINDOW = (0.08, 0.40)
@@ -171,13 +166,6 @@ def element_angles(model, image_bgr, detections, nets, ink):
     return angles
 
 
-def band_ink(ink, start, end, width):
-    """İki nokta arasındaki doğrunun çevresinde, verilen genişlikteki şeritteki mürekkep piksel sayısı."""
-    band = np.zeros(ink.shape, np.uint8)
-    cv2.line(band, tuple(int(v) for v in start), tuple(int(v) for v in end), 1, max(1, int(width)))
-    return int(((band > 0) & ink).sum())
-
-
 def rotate_vector(vector, angle):
     """Görüntü koordinatlarında (y aşağı) vektörü saat yönünün tersine döndürür."""
     theta = math.radians(angle)
@@ -186,25 +174,19 @@ def rotate_vector(vector, angle):
 
 
 def transistor_roles(points, box, angle, ink):
-    """Transistör: baz yön modelinden; emetör ok başından (daha çok mürekkep), belirsizse temel duruş (emetör sağ alt)."""
+    """Transistör: baz yön modelinden; emetör ok başından (emitter.py), belirsizse temel duruş (altta)."""
     angle_used = angle if angle is not None else 0
     order = facing(points, box, orientation.first_direction(angle_used))
     method = "yon" if angle is not None else "varsayilan"
     if len(order) < 3:
         return {"baz": (order[0], method)} if order else {}
     base, rest = order[0], order[1:3]
-    c = center(box)
-    width = ARROW_BAND_RATIO * min(box[2] - box[0], box[3] - box[1])
-    outer = {n: ((c[0] + points[n][0]) / 2, (c[1] + points[n][1]) / 2) for n in rest}
-    scores = {n: band_ink(ink, outer[n], points[n], width) for n in rest} if ink is not None else {}
-    low, high = sorted(rest, key=lambda n: scores.get(n, 0))
-    if scores and scores[high] >= ARROW_MIN_RATIO * max(scores[low], 1):
-        emitter, e_method = high, "ok"
-    else:
-        emitter = facing({n: points[n] for n in rest}, box, rotate_vector((1, 1), angle_used))[0]
-        e_method = "varsayilan"
-    collector = rest[0] if rest[1] == emitter else rest[1]
-    return {"baz": (base, method), "emetor": (emitter, e_method), "kollektor": (collector, e_method)}
+    side = emitter.emitter_side(ink, box, angle_used) if ink is not None else None
+    # Baz soldayken emetör üstte/altta; ölçülemezse temel duruş (altta). rotate_vector aynı yönü görüntünün duruşuna çevirir.
+    emitting = facing({n: points[n] for n in rest}, box, rotate_vector((0, side or 1), angle_used))[0]
+    e_method = "ok" if side else "varsayilan"
+    collector = rest[0] if rest[1] == emitting else rest[1]
+    return {"baz": (base, method), "emetor": (emitting, e_method), "kollektor": (collector, e_method)}
 
 
 def has_vertical_stroke(ink, box, point, inward):

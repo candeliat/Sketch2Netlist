@@ -96,7 +96,7 @@ Eğitime Digitize-HCD çizimleri eklendi (Kaggle 12), ardından sentetik yapış
 - Akım kaynağını model henüz tanımıyor (çoğunlukla AC gerilim kaynağı sanıyor); uygulamada türü elle "akım kaynağı" yapılabiliyor.
 - Entegre sanılan (dikdörtgen çizilmiş) op-amp'in aynı yandaki iki girişi tek düğümde birleşebiliyor.
 - Ampermetre ve voltmetre için ayrı sınıf yok; "diğer eleman" olarak bulunuyor ve netliste girmiyor.
-- Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor.
+- Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor. Okun yönünden tip ölçümü denendi, testte 10/19 kaldığı için alınmadı. Emetör bacağı ok başından bulunuyor (test: 18/19).
 - Eğik açıyla çekimde (perspektif) düzeltme uygulamada kapalı; kâğıda tam tepeden çekin. Yan ve hafif dönük fotoğraf düzeltiliyor.
 - Op-amp testte zayıf (recall 0,15); çoğu entegre devre sanılıyor.
 - Kareli kağıdın çizgileri maskede kalabiliyor; düz beyaz kağıt önerilir.
