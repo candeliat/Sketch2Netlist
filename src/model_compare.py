@@ -6,14 +6,17 @@ Yalnız doğrulama görüntüleri kullanılır: model bu ölçümle seçilecek, 
 Sınır: OCR yazıları her modelde aynıdır (Kaggle 7, şu anki modelin yazı kutuları); ölçülen fark eleman kutularından gelir.
 """
 import json
+import os
 import sys
 
 import pandas as pd
 
 from src import detection, netlist_eval, ocr_eval, orientation, roles, wires, wires_eval
 
-# Karşılaştırılan modeller: {kısa ad: ağırlığı üreten Kaggle not defteri}.
-MODELS = {"k3": "kaggle-3-egitim-1280", "k12": "kaggle-12-ek-veri", "k13": "kaggle-13-sentetik"}
+# Karşılaştırılan modeller: {kısa ad: ağırlığı üreten Kaggle not defteri}. Varsayılan Kaggle 14'ün üçlüsüdür;
+# MODELS ortam değişkeni ("ad=not_defteri,ad=not_defteri") başka bir karşılaştırma için bunu değiştirir (Kaggle 16).
+DEFAULT_MODELS = "k3=kaggle-3-egitim-1280,k12=kaggle-12-ek-veri,k13=kaggle-13-sentetik"
+MODELS = dict(pair.split("=") for pair in os.environ.get("MODELS", DEFAULT_MODELS).split(","))
 WIRE_INPUT = "cizgi_temiz"  # Uygulamadaki tel girdisi.
 DETECTIONS = "model_kutular.json"
 
