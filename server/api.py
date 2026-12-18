@@ -2,7 +2,7 @@
 
 Neden sunucu: model ve tüm Python işleme dizüstünde kalır; telefon yalnızca fotoğraf gönderir.
 Başlatma (proje kökünden):  python -m uvicorn server.api:app --host 0.0.0.0 --port 8000
-Model yolu MODEL_PATH ortam değişkeniyle değiştirilebilir (varsayılan models/best.pt).
+Model yolu MODEL_PATH ortam değişkeniyle değiştirilebilir (varsayılan models/best.pt); akım kaynağı modeli models/akim.pt (yoksa atlanır).
 """
 import base64
 import os
@@ -84,7 +84,7 @@ def get_model():
     """Modeli ilk istekte bir kez yükler ve saklar. Model dosyası yoksa 503 döner (sahte sonuç yok)."""
     if _state["model"] is None:
         try:
-            _state["model"] = detection.load_model(MODEL_PATH)
+            _state["model"] = detection.load_detector(MODEL_PATH)
         except FileNotFoundError:
             raise HTTPException(503, f"Model henüz yok: {MODEL_PATH.name} Kaggle'dan indirilip models/ altına konmalı.")
     return _state["model"]
@@ -163,7 +163,8 @@ def encode_result_image(image_bgr):
 @app.get("/saglik")
 def health():
     """Telefon bağlantıyı test etsin diye: sunucu ayakta mı, model dosyası var mı."""
-    return {"durum": "calisiyor", "model_var": MODEL_PATH.exists(), "model": MODEL_PATH.name}
+    return {"durum": "calisiyor", "model_var": MODEL_PATH.exists(), "model": MODEL_PATH.name,
+            "akim_modeli_var": detection.CURRENT_MODEL_PATH.exists()}  # yoksa akım kaynakları bulunmaz
 
 
 @app.post("/tespit")

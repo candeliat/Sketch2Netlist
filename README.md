@@ -93,7 +93,7 @@ Eğitime Digitize-HCD çizimleri eklendi (Kaggle 12), ardından sentetik yapış
 
 ### Bilinen sınırlar
 - El yazısı değerlerin yaklaşık %17'si yanlış okunuyor ya da değere çevrilemiyor.
-- Akım kaynağını model henüz tanımıyor (çoğunlukla AC gerilim kaynağı sanıyor); uygulamada türü elle "akım kaynağı" yapılabiliyor.
+- Akım kaynakları ayrı bir modelle (`models/akim.pt`, Kaggle 15) bulunuyor; bu model yoksa ana model onları çoğunlukla AC gerilim kaynağı sanıyor. Uygulamada tür elle de "akım kaynağı" yapılabiliyor. Ayrılan 192 HCD çiziminde P/R ≈ 0,98, ama bu çizimler birbirine çok benzediği için oran iyimser.
 - Entegre sanılan (dikdörtgen çizilmiş) op-amp'in aynı yandaki iki girişi tek düğümde birleşebiliyor.
 - Ampermetre ve voltmetre için ayrı sınıf yok; "diğer eleman" olarak bulunuyor ve netliste girmiyor.
 - Transistör tipi ancak parça adı okunursa biliniyor; okunmazsa NPN varsayılıyor ve uyarı yazılıyor. Okun yönünden tip ölçümü denendi, testte 10/19 kaldığı için alınmadı. Emetör bacağı ok başından bulunuyor (test: 18/19).
@@ -118,10 +118,11 @@ pip install -r requirements.txt
 
 ### Modeller
 
-Repoda yalnız tespit modeli (`models/best.pt`) var. Diğer ikisi boyutları yüzünden repoda değil:
+Repoda yalnız tespit modeli (`models/best.pt`) var. Diğerleri boyutları yüzünden repoda değil:
 
 | Dosya | Ne işe yarar | Yoksa | Nasıl üretilir |
 |---|---|---|---|
+| `models/akim.pt` (20 MB) | Akım kaynağı (DC/AC) tespiti; ana modelin yanında yalnız bu iki sınıf için çalışır | Akım kaynakları bulunmaz | `notebooks/kaggle_15_akim.ipynb` |
 | `models/yon.pt` (11 MB) | Eleman yönü (kutuplar, transistör uçları) | Uçlar varsayılır, uyarı yazılır | `notebooks/kaggle_9_yon.ipynb` |
 | `models/ocr_ince_ayar/` (76 MB) | El yazısına ince ayarlı OCR | Hazır model kullanılır, okuma belirgin kötüleşir | `notebooks/kaggle_6_ocr_egitim.ipynb` |
 

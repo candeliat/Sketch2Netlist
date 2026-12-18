@@ -26,7 +26,7 @@ STEPS = [("01_gri.png", "1. Gri tonlama"), ("02_perspektif.png", "2. Perspektif 
 @st.cache_resource(show_spinner="Modeller yükleniyor (ilk açılışta 1-2 dakika)...")
 def load_models():
     """Üç modeli bir kez yükler: (tespit, yön ya da None, OCR). Sıra önemli: Windows'ta paddle, PyTorch'tan önce yüklenirse DLL hatası verir."""
-    detector = detection.load_model()
+    detector = detection.load_detector()
     direction = orientation.load_model(ORIENTATION_PATH) if ORIENTATION_PATH.exists() else None
     return detector, direction, ocr.load_paddle()
 

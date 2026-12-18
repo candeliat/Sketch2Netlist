@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src import corrections, emitter, netlist, ocr, orientation, photo_check, roles, supply, upright, wires  # noqa: E402
+from src import corrections, detection, emitter, netlist, ocr, orientation, photo_check, roles, supply, upright, wires  # noqa: E402
 
 
 def part(cls, x, y, w=60, h=30):
@@ -210,6 +210,16 @@ class FalseMerges(unittest.TestCase):
         cv2.line(ink, (100, 150), (300, 150), 1, 3)
         found = [((100, 50), (300, 50)), ((100, 150), (300, 150))]
         self.assertEqual(wires.drop_islands(found, ink, [part("resistor", 300, 35)]), found[:1])
+
+
+class CurrentMerge(unittest.TestCase):
+    """İki model birleşimi: akım kaynağı kutusu aynı sembole konmuş ana kutunun yerini alır, yazı ve uzak kutu kalır."""
+
+    def test_replaces_same_symbol_only(self):
+        main = [part("voltage.ac", 100, 100, 60, 60), part("text", 105, 105, 30, 15), part("resistor", 300, 100)]
+        extra = [part("current.ac", 102, 98, 60, 60)]
+        merged = detection.merge_current(main, extra)
+        self.assertEqual(sorted(d["sinif"] for d in merged), ["current.ac", "resistor", "text"])
 
 
 if __name__ == "__main__":

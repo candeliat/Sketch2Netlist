@@ -34,6 +34,17 @@ MAX_RESCALE_PASSES = 2   # Kenarlı yineleme sayısı; her geçiş işlemcide ~1
 # Boy ölçümüne katılmayan sınıflar. Neden: yazı boyu değişken, birleşim noktası ve uç elemanlardan çok küçük.
 NOT_SIZED = {"text", "junction", "crossover", "terminal"}
 
+# Akım kaynağı modeli (Kaggle 15). Neden ayrı model: akım kaynağı sınıflarıyla eğitilen model bağlantı F1'inde ana modelden
+# açıkça iyi değil (Kaggle 16: fark sıfırı kapsıyor, 22 görüntü kötüleşti / 15 iyileşti), ama ana model akım kaynağını hiç
+# tanımıyor. Bu yüzden bütün elemanları ana model bulur, bu modelden yalnız akım kaynağı kutuları alınır.
+CURRENT_MODEL_PATH = PROJECT_ROOT / "models" / "akim.pt"
+CURRENT_CLASSES = {"current.dc", "current.ac"}
+# Akım kaynağı kutusuyla en az bu kadar örtüşen (IoU) ana model kutusu aynı sembol sayılır ve çıkarılır.
+# Neden 0,5: ana model akım kaynağını çoğu zaman gerilim kaynağı sanıp aynı yere kutu koyuyor; 0,5 tespitte eşleşme için
+# yaygın eşik, yan yana duran ayrı elemanların kutuları bu kadar örtüşmüyor.
+SAME_SYMBOL_IOU = 0.5
+CURRENT_BOX_COLOR = (0, 140, 255)  # BGR turuncu: kutulu görselde eklenen akım kaynağı kutuları
+
 
 def load_model(model_path=DEFAULT_MODEL_PATH):
     """Eğitilmiş YOLO modelini yükler.
@@ -64,8 +75,50 @@ def read_upload_image(data):
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
 
+def load_detector(model_path=DEFAULT_MODEL_PATH, current_path=CURRENT_MODEL_PATH):
+    """Ana model + (varsa) akım kaynağı modeli. Çıktı: {"ana": YOLO, "akim": YOLO ya da None}.
+
+    Neden sözlük: detect / detect_raw her iki biçimi de (tek YOLO ya da bu sözlük) kabul eder; çağıran kod değişmez.
+    Akım kaynağı modeli yoksa yalnız ana model çalışır (akım kaynakları bulunmaz).
+    """
+    current_path = Path(current_path)
+    return {"ana": load_model(model_path), "akim": load_model(current_path) if current_path.exists() else None}
+
+
+def box_iou(a, b):
+    """İki [x1, y1, x2, y2] kutunun kesişim / birleşim oranı (0-1)."""
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h
+    return w * h / union if union > 0 else 0.0
+
+
+def merge_current(detections, extra):
+    """Ana tespitlere akım kaynağı kutularını ekler; aynı sembole konmuş ana model kutularını (yazılar hariç) çıkarır."""
+    kept = [d for d in detections
+            if d["sinif"] == "text" or all(box_iou(d["kutu"], c["kutu"]) < SAME_SYMBOL_IOU for c in extra)]
+    return kept + extra
+
+
+def detect_combined(models, image_bgr):
+    """İki modelin tek geçişi: ana model her şeyi, akım kaynağı modeli yalnız current.* kutularını verir."""
+    detections, plotted = detect_raw(models["ana"], image_bgr)
+    if models.get("akim") is None:
+        return detections, plotted
+    extra = [d for d in detect_raw(models["akim"], image_bgr)[0] if d["sinif"] in CURRENT_CLASSES]
+    for d in extra:  # kutulu görsel ana modelin çizimi; eklenen kutular ayrı renkte üstüne çizilir
+        x1, y1, x2, y2 = map(int, d["kutu"])
+        cv2.rectangle(plotted, (x1, y1), (x2, y2), CURRENT_BOX_COLOR, max(2, max(image_bgr.shape[:2]) // 500))
+    return merge_current(detections, extra), plotted
+
+
 def detect_raw(model, image_bgr):
-    """Modelin tek geçişi, ölçek düzeltmesi olmadan. Girdi ve çıktı detect() ile aynı."""
+    """Modelin tek geçişi, ölçek düzeltmesi olmadan. Girdi ve çıktı detect() ile aynı.
+
+    model tek YOLO ya da load_detector sözlüğü olabilir (sözlükse iki model birleştirilir).
+    """
+    if isinstance(model, dict):
+        return detect_combined(model, image_bgr)
     result = model.predict(image_bgr, imgsz=PREDICT_IMG_SIZE, conf=CONF_THRESHOLD,
                            max_det=MAX_DETECTIONS, verbose=False)[0]
     detections = []
