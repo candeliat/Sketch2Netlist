@@ -4,3 +4,12 @@ maxUploadSize = 50       # MB; 48-50 MP telefon fotoğrafları 25 MB'ı aşabili
 
 [browser]
 gatherUsageStats = false # Kullanım bilgisi dışarı gönderilmesin.
+
+# Mobil uygulamayla aynı renkler (mobile/src/theme.ts): mühendislik hesap defteri, tükenmez kalem mavisi.
+[theme]
+base = "light"
+primaryColor = "#1c3f94"              # tükenmez mavisi: düğmeler, seçili sekme
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eaf2e3"  # defter kâğıdı yeşili: kenar çubuğu, yükleme alanı
+textColor = "#1d2a22"
+font = "sans serif"

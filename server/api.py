@@ -6,6 +6,8 @@ Model yolu MODEL_PATH ortam değişkeniyle değiştirilebilir (varsayılan model
 """
 import base64
 import os
+import pickle
+import re
 import sys
 import time
 import uuid
@@ -43,6 +45,10 @@ WARM_UP_SIDE = 640
 NGSPICE_TIMEOUT = 20
 # Elle düzeltme için bellekte tutulan son analiz sayısı. Neden 3: 12 MP fotoğrafın analizi ~50 MB; tek kullanıcılı demoya yeter.
 MAX_ANALYSES = 3
+# Analizlerin diske yazıldığı klasör. Neden: sunucu yeniden başlayınca (kod değişikliği, kapanma) elle düzeltme ekranı
+# "analiz kalmamış" hatası veriyordu. Diskte de yalnız son MAX_ANALYSES analiz tutulur.
+ANALYSIS_DIR = Path(os.environ.get("ANALYSIS_DIR", Path(__file__).resolve().parent.parent / ".cache" / "analizler"))
+KEY_PATTERN = re.compile(r"[0-9a-f]{32}")  # uuid4().hex; başka biçimdeki kimlikle dosya yolu kurulmasın diye
 MAX_CORRECTIONS = 500     # Bir istekteki en çok düzeltme; hatalı istemci sunucuyu kilitlemesin diye üst sınır.
 # Düzeltme ekranında gösterilmeyen sınıflar. Neden: birleşim ve kesişimler eleman değil; bağlantı eleman uçlarından düzeltilir.
 HIDDEN_IN_EDITOR = {"text", "junction", "crossover"}
@@ -220,10 +226,37 @@ async def netlist_endpoint(file: UploadFile = File(...)):
     analysis = pipeline.analyze(model, get_ocr(), image)
     analysis.pop("kutulu")  # Neden: burada gösterilmiyor; bellekte tutulan analiz küçük kalsın.
     key = uuid.uuid4().hex
+    save_analysis(key, analysis)
+    return netlist_response(key, analysis, [], start)
+
+
+def save_analysis(key, analysis):
+    """Analizi belleğe ve diske yazar; ikisinde de en eskiler atılır (en çok MAX_ANALYSES)."""
     _analyses[key] = analysis
     while len(_analyses) > MAX_ANALYSES:
         _analyses.popitem(last=False)
-    return netlist_response(key, analysis, [], start)
+    ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(ANALYSIS_DIR / f"{key}.pkl", "wb") as handle:
+        pickle.dump(analysis, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    for old in sorted(ANALYSIS_DIR.glob("*.pkl"), key=lambda p: p.stat().st_mtime)[:-MAX_ANALYSES]:
+        old.unlink(missing_ok=True)
+
+
+def load_analysis(key):
+    """Analizi bellekten, yoksa diskten okur (sunucu yeniden başlamışsa). Bulunamazsa None.
+
+    Güvenlik: pickle yalnız bu sunucunun kendi yazdığı dosyadan okunur; kimlik 32 onaltılık karakter değilse dosyaya bakılmaz.
+    """
+    if key in _analyses:
+        return _analyses[key]
+    path = ANALYSIS_DIR / f"{key}.pkl"
+    if not KEY_PATTERN.fullmatch(key) or not path.exists():
+        return None
+    with open(path, "rb") as handle:
+        analysis = _analyses[key] = pickle.load(handle)
+    while len(_analyses) > MAX_ANALYSES:
+        _analyses.popitem(last=False)
+    return analysis
 
 
 class Corrections(BaseModel):
@@ -235,7 +268,7 @@ class Corrections(BaseModel):
 @app.post("/duzelt")
 def correct_endpoint(body: Corrections):
     """Elle düzeltmeleri uygulayıp netlisti ve şemayı yeniler. Fotoğraf yeniden gönderilmez, tespit ve OCR tekrarlanmaz."""
-    analysis = _analyses.get(body.kimlik)
+    analysis = load_analysis(body.kimlik)
     if analysis is None:
         raise HTTPException(404, "Bu fotoğrafın analizi sunucuda kalmamış; netlisti yeniden çıkarın.")
     try:
