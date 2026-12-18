@@ -15,7 +15,13 @@ kullanıcı her komutu onaylıyor.
 | `notebooks/kaggle_7_ocr_aday.ipynb` (Aşama 5c, ince ayarlı OCR ölçümü) | `kaggle-7-ocr-aday` | GPU T4, Internet açık | kaggle-1, kaggle-3, kaggle-6 çıktıları |
 | `notebooks/kaggle_8_tel.ipynb` (Aşama 6, tel bağlantıları) | `kaggle-8-tel` | CPU, Internet açık | kaggle-1 ve kaggle-3 çıktıları |
 | `notebooks/kaggle_9_yon.ipynb` (Aşama 7, eleman yön modeli) | `kaggle-9-yon` | GPU T4, Internet açık | kaggle-1 çıktısı |
-| `notebooks/kaggle_10_netlist.ipynb` (Aşama 7, uçtan uca netlist + ngspice) | `kaggle-10-netlist` | CPU, Internet açık | kaggle-1, kaggle-3, kaggle-7 ve (varsa) kaggle-9 çıktıları |
+| `notebooks/kaggle_10_netlist.ipynb` (Aşama 7, uçtan uca netlist + ngspice) | `kaggle-10-netlist` | CPU, Internet açık | kaggle-1, kaggle-3, kaggle-7, kaggle-9 ve (varsa) kaggle-15 çıktıları |
+| `notebooks/kaggle_11_hcd_inceleme.ipynb` (Digitize-HCD incelemesi) | `kaggle-11-hcd-inceleme` | CPU, Internet açık | Digitize-HCD veri seti |
+| `notebooks/kaggle_12_ek_veri.ipynb` (CGHD + HCD eğitimi) | `kaggle-12-ek-veri` | GPU T4, Internet açık | kaggle-1, kaggle-3, Digitize-HCD |
+| `notebooks/kaggle_13_sentetik.ipynb` (CGHD + HCD + sentetik eğitim) | `kaggle-13-sentetik` | GPU T4, Internet açık | kaggle-1, kaggle-3, Digitize-HCD |
+| `notebooks/kaggle_14_model_karsilastirma.ipynb` (k3 / k12 / k13 bağlantı F1'i) | `kaggle-14-model-karsilastirma` | CPU, Internet açık | kaggle-1, 3, 7, 9, 12, 13 çıktıları |
+| `notebooks/kaggle_15_akim.ipynb` (akım kaynağı sınıflarıyla eğitim → `models/akim.pt`) | `kaggle-15-akim` | GPU T4, Internet açık | kaggle-1, kaggle-3, Digitize-HCD |
+| `notebooks/kaggle_16_akim_karsilastirma.ipynb` (k3 / k15 bağlantı F1'i) | `kaggle-16-akim-karsilastirma` | CPU, Internet açık | kaggle-1, 3, 7, 9, 15 çıktıları |
 
 `kaggle/<klasör>/kernel-metadata.json` dosyaları bu ayarları tutar; `code_file` doğrudan `notebooks/` altındaki dosyayı gösterir.
 

@@ -3,8 +3,11 @@
 Kağıda elle çizilmiş elektrik devre şemalarının fotoğraflarını dijitalleştiren bir **Sayısal Görüntü İşleme** dönem projesi.
 Hedef: fotoğraftan eleman listesini, eleman değerlerini ve bağlantı yapısını (netlist) çıkarmak.
 
-> **Durum: geliştirme sürüyor.** Fotoğraftan SPICE netlistine ve temiz şemaya kadar bütün adımlar çalışıyor. Sonuç her fotoğrafta
-> kusursuz değil; hatalar uygulamadaki düzeltme ekranından elle giderilebiliyor.
+> **Durum: kod donduruldu (18.12.2026).** Fotoğraftan SPICE netlistine ve temiz şemaya kadar bütün adımlar çalışıyor. Sonuç her
+> fotoğrafta kusursuz değil; hatalar uygulamadaki düzeltme ekranından elle giderilebiliyor.
+>
+> Belgeler: [sonuçların özeti](outputs/sonuclar_ozet.md) · [kod savunma rehberi](docs/SAVUNMA.md) ·
+> [olası sorular](docs/SORULAR.md) · [rapor taslağı](docs/RAPOR_TASLAGI.md)
 
 ![Eleman tespiti](docs/gorseller/tespit.jpg)
 
@@ -76,7 +79,7 @@ her devreyi eşit sayar.
 
 | Bölüm | Kutular | Toplam F1 | Görüntü ortalaması | Bütün bağlantıları doğru devre |
 |---|---|---|---|---|
-| Doğrulama | gerçek | 0,828 | 0,866 | 14 / 55 |
+| Doğrulama | gerçek | 0,828 | 0,867 | 15 / 55 |
 | Doğrulama | YOLO'nun bulduğu | 0,725 | 0,787 | 10 / 55 |
 | Test | gerçek | 0,836 | 0,878 | 18 / 39 |
 | **Test** | **YOLO'nun bulduğu** | **0,794** | **0,817** | **12 / 39** |
@@ -84,7 +87,9 @@ her devreyi eşit sayar.
 Yanlış birleşen teller için eklenen son üç kural toplam F1'i doğrulamada 0,688'den 0,725'e, testte 0,775'ten 0,794'e çıkardı. Kurallar 18
 doğrulama görüntüsüne bakılarak yazıldı; testteki fark bu kadar görüntüyle kesin değil (%95 aralık −0,010..+0,045). Doğrulamadaki yanlış
 bağlantıların çoğu tek bir kalabalık çizimden geliyor; o çizim hariç doğrulama F1'i 0,825.
-Tam tablo: [`outputs/kaggle10_kural/asama7/netlist_ozet.csv`](outputs/kaggle10_kural/asama7/netlist_ozet.csv).
+Tam tablo: [`outputs/kaggle10_kural/asama7/netlist_ozet.csv`](outputs/kaggle10_kural/asama7/netlist_ozet.csv). Son ölçüm (Kaggle 10,
+9. sürüm, DC kutup, gerilim oku ve emetör kurallarıyla) bağlantı sayılarını değiştirmedi; uygulamadaki tespitle (ölçek düzeltmesi +
+akım kaynağı modeli) test F1'i 0,793, doğrulama 0,726.
 
 ### Ek veriyle eğitim denemesi
 
@@ -148,8 +153,20 @@ Okunamayan değerler `.param ... ; VARSAYILAN` satırlarıyla işaretlenir; uydu
 
 Sunucu ve mobil uygulama: [`docs/MOBIL_REHBERI.md`](docs/MOBIL_REHBERI.md)
 
-Eğitimi Kaggle'da tekrarlamak: [`docs/KAGGLE_REHBERI.md`](docs/KAGGLE_REHBERI.md). Önce her `kaggle/*/kernel-metadata.example.json`
-dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı adınızı yazın.
+### Veri ve eğitim
+
+Ham veri (CGHD, 5 GB) yerel diske indirilmez; bütün veri hazırlama, eğitim ve ölçüm Kaggle'da çalışır. Not defterleri `src/`
+kodunu içine gömer, CGHD'yi Zenodo'dan (yalnız gereken dosyaları) kendisi indirir. Sıra:
+
+1. `kaggle_1_veri_hazirlama`: XML → YOLO etiketleri, 22 sınıf, çizere göre bölme.
+2. `kaggle_3_egitim_1280`: tespit modeli (`models/best.pt`). `kaggle_2_egitim` 1024 piksellik karşılaştırmadır.
+3. `kaggle_6_ocr_egitim`: OCR ince ayarı (`models/ocr_ince_ayar/`); `kaggle_9_yon`: yön modeli (`models/yon.pt`);
+   `kaggle_15_akim`: akım kaynağı modeli (`models/akim.pt`).
+4. Ölçümler: `kaggle_4` (eşikleme), `kaggle_5` ve `kaggle_7` (OCR), `kaggle_8` (teller), `kaggle_10` (uçtan uca netlist),
+   `kaggle_14` ve `kaggle_16` (model seçimi).
+
+Ayrıntı ve her not defterinin girdileri: [`docs/KAGGLE_REHBERI.md`](docs/KAGGLE_REHBERI.md). Önce her
+`kaggle/*/kernel-metadata.example.json` dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı adınızı yazın.
 
 ## Klasörler
 
@@ -160,7 +177,8 @@ dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı 
 | `mobile/` | Expo uygulaması |
 | `notebooks/`, `kaggle/` | Veri hazırlama, eğitim ve karşılaştırma not defterleri |
 | `tests/` | Model gerektirmeyen kural testleri (`python -m unittest discover tests`) |
-| `models/` | Eğitilmiş model (`best.pt`) |
+| `models/` | Eğitilmiş modeller (repoda yalnız `best.pt`) |
+| `docs/` | Savunma rehberi, sorular, rapor taslağı, Kaggle ve mobil rehberleri |
 | `outputs/` | Sonuç tabloları ve grafikler |
 
 ## Kaynaklar
@@ -168,5 +186,7 @@ dosyasını `kernel-metadata.json` adıyla kopyalayıp kendi Kaggle kullanıcı 
 - **Veri seti:** Johannes Bayer, *A Public Ground-Truth Dataset for Handwritten Circuit Diagram Images* (CGHD),
   [doi:10.5281/zenodo.17469897](https://doi.org/10.5281/zenodo.17469897), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Bu repodaki örnek fotoğraflar bu setten alındı; kırpıldı, küçültüldü, üzerine kutu ve metin eklendi.
-- **Ek veri (denendi, kullanılan modelde yok):** N. Ahmed vd., *Digitize-HCD*, Data in Brief 59 (2025) 111315.
+- **Ek veri:** N. Ahmed vd., *Digitize-HCD*, Data in Brief 59 (2025) 111315. Ana modelde yok; yalnız akım kaynağı modelinin eğitiminde.
+- **Tel çıkarma (hazır kod):** [circuit-digitization](https://github.com/boscochanam/circuit-digitization) (MIT), `third_party/` altında değiştirilmeden.
+- **OCR:** [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache-2.0), el yazısına ince ayarlandı.
 - **Tespit modeli:** [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
