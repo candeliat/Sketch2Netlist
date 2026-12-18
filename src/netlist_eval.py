@@ -18,6 +18,8 @@ import pandas as pd
 from src import detection, netlist, ocr, ocr_eval, orientation, roles, wires, wires_eval
 
 OUT = Path(os.environ.get("WIRES_OUT", "/kaggle/working/asama7"))
+# Akım kaynağı modelini eğiten not defteri (models/akim.pt = Kaggle 15); girdilerde yoksa yalnız ana model.
+CURRENT_KERNEL = "kaggle-15-akim"
 INPUT = Path(os.environ.get("NETLIST_INPUT", "/kaggle/input"))
 CIR = OUT / "cir"
 # Ölçülen ayarlar: yanlış birleşme kuralları (wires.py: köprüdeki birleşim, saran kutu, değmeyen mürekkep) kapalı / açık. Önceki eklemelerin
@@ -72,11 +74,19 @@ def run_variants(image, dets, model, texts):
     return out
 
 
+def scaled_detector():
+    """Uygulamadaki tespit: ana model + (girdilerde varsa) akım kaynağı modeli (detection.load_detector)."""
+    main = wires_eval.find_weights(wires_eval.MAIN_DETECTOR_KERNEL)
+    has_current = any(CURRENT_KERNEL in str(p) for p in INPUT.rglob("best.pt"))
+    current = wires_eval.find_weights(CURRENT_KERNEL) if has_current else Path("yok")
+    print("tespit:", main, "| akım kaynağı:", current if has_current else "YOK", flush=True)
+    return detection.load_detector(main, current)
+
+
 def detect_boxes():
     """YOLO kutuları: düz (önceki ölçümlerle aynı) ve uygulamadaki ölçek düzeltmeli. Çıktı: yolo_kutular.json, yolo_olcek_kutular.json."""
     wires_eval.run_yolo()
-    weights = next(p for p in INPUT.rglob("best.pt") if "egitim_ciktilari" in str(p))
-    model, out, ocr_eval.DATA = detection.load_model(weights), {}, wires_eval.DATA
+    model, out, ocr_eval.DATA = scaled_detector(), {}, wires_eval.DATA
     for row in pd.read_csv(OUT / "goruntuler.csv").itertuples():
         out[row.yolo_name] = detection.detect(model, ocr_eval.load_image(row))[0]
     (OUT / "yolo_olcek_kutular.json").write_text(json.dumps(out), encoding="utf-8")

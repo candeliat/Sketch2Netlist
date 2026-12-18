@@ -25,6 +25,8 @@ SPLITS = ("val", "test")
 IOU_MATCH = 0.3  # Referans poligonu ile kutunun eşleşme eşiği. Neden 0,3: poligonlar kaba çizilmiş (yazarlarla aynı eşik).
 # Denenen ayarlar: (kesişim elemanı verilsin mi, tel çıkarıcının girdisi).
 VARIANTS = [(True, "gri"), (False, "gri"), (True, "ikili"), (False, "ikili"), (True, "ikili_temiz"), (False, "ikili_temiz")]
+# Ana tespit modelini eğiten not defteri (models/best.pt = Kaggle 3).
+MAIN_DETECTOR_KERNEL = "kaggle-3-egitim-1280"
 YOLO_CONF = 0.25      # Uygulamadaki eşikle aynı.
 REVISION2 = wires.THIRD_PARTY / "wire_detection" / "benchmark" / "revision2"
 
@@ -107,11 +109,21 @@ def truth_detections(meta, mapping, name):
     return out
 
 
+def find_weights(kernel):
+    """Adı verilen Kaggle not defterinin eğittiği tespit modelini bulur; 1 tane değilse durur (yanlış model ölçülmesin).
+
+    Neden adla: girdilerde birden çok eğitim (ana model + akım kaynağı modeli) olabiliyor; "ilk bulunan" rastgele seçerdi.
+    """
+    found = [p for p in ocr_eval.INPUT.rglob("best.pt") if "egitim_ciktilari" in str(p) and kernel in str(p)]
+    if len(found) != 1:
+        raise RuntimeError(f"{kernel}: 1 model beklenirken {len(found)} bulundu")
+    return found[0]
+
+
 def run_yolo():
     """Görüntülerde eğitilmiş YOLO modelini çalıştırır. Çıktı: yolo_kutular.json {görüntü: [{"sinif", "kutu", "guven"}]}."""
     from ultralytics import YOLO
-    weights = [p for p in ocr_eval.INPUT.rglob("best.pt") if "egitim_ciktilari" in str(p)]
-    model, out = YOLO(str(weights[0])), {}
+    model, out = YOLO(str(find_weights(MAIN_DETECTOR_KERNEL))), {}
     ocr_eval.DATA = DATA
     for row in pd.read_csv(OUT / "goruntuler.csv").itertuples():
         result = model.predict(ocr_eval.load_image(row), imgsz=ocr_eval.YOLO_IMG_SIZE, conf=YOLO_CONF, max_det=1000,

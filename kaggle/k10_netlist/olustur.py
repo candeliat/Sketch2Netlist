@@ -11,7 +11,8 @@ import nbformat as nbf
 ROOT = Path(__file__).resolve().parents[2]
 INTRO = """# Aşama 7 — Uçtan uca netlist: yön modeli + tel düğümleri + uç rolleri + OCR → SPICE → ngspice
 GPU GEREKMEZ, internet açık olmalı (Zenodo, apt). Girdiler: `kaggle-1-veri-hazirlama`, `kaggle-3-egitim-1280` (YOLO),
-`kaggle-7-ocr-aday` (ince ayarlı OCR okumaları), `kaggle-9-yon` (yön modeli). Görüntüler: Aşama 6'nın maskeli doğrulama + test
+`kaggle-7-ocr-aday` (ince ayarlı OCR okumaları), `kaggle-9-yon` (yön modeli), `kaggle-15-akim` (akım kaynağı modeli; yalnız
+uygulamadaki ölçek düzeltmeli tespitte, ana modelin yanında). Görüntüler: Aşama 6'nın maskeli doğrulama + test
 görüntüleri. Puanlama yerelde (doğrulamada seçim, test bir kez)."""
 INSTALL = "!pip install -q ultralytics==8.4.226 2>&1 | tail -2\n!apt-get -qq update && apt-get -qq install -y ngspice > /dev/null && ngspice -v | head -2"
 RUN = """import os, subprocess, sys
